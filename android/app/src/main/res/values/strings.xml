@@ -10,4 +10,8 @@
     <string name="btn_battery_exempt">Exempt Battery Optimization</string>
     <string name="btn_hardening">Apply Root / Shizuku Hardening</string>
     <string name="persistence_status_fmt">Battery: %1$s | Shizuku: %2$s</string>
+    <string name="settings_title">Settings</string>
+    <string name="btn_save">Save</string>
+    <string name="msg_saved">Settings saved</string>
+    <string name="msg_missing_token">Configure server and token in Settings first</string>
 </resources>

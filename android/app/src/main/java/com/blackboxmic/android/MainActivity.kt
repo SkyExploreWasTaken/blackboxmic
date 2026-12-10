@@ -6,8 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -28,6 +31,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val batteryLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshPersistenceStatus()
+    }
+
     private val statusReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val text = intent.getStringExtra(StreamingService.EXTRA_STATUS_TEXT) ?: return
@@ -42,15 +51,19 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.urlInput.setText(Prefs.getServerUrl(this))
-        binding.deviceIdInput.setText(Prefs.getDeviceId(this))
-        binding.tokenInput.setText(Prefs.getToken(this))
-
         updateToggleButtons(Prefs.wasStreaming(this))
         refreshPersistenceStatus()
 
+        binding.settingsButton.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
         binding.startButton.setOnClickListener {
-            saveFields()
+            if (Prefs.getToken(this).isBlank()) {
+                Toast.makeText(this, R.string.msg_missing_token, Toast.LENGTH_SHORT).show()
+                startActivity(Intent(this, SettingsActivity::class.java))
+                return@setOnClickListener
+            }
             ensurePermissionsAndStart()
         }
 
@@ -63,7 +76,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.batteryButton.setOnClickListener {
-            PersistenceHelper.requestBatteryOptimizationExemption(this)
+            if (PersistenceHelper.isIgnoringBatteryOptimizations(this)) {
+                refreshPersistenceStatus()
+            } else {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                batteryLauncher.launch(intent)
+            }
         }
 
         binding.hardeningButton.setOnClickListener {
@@ -85,21 +105,16 @@ class MainActivity : AppCompatActivity() {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
         refreshPersistenceStatus()
     }
 
     override fun onStop() {
         unregisterReceiver(statusReceiver)
         super.onStop()
-    }
-
-    private fun saveFields() {
-        Prefs.saveConfig(
-            this,
-            binding.urlInput.text?.toString().orEmpty(),
-            binding.deviceIdInput.text?.toString().orEmpty(),
-            binding.tokenInput.text?.toString().orEmpty()
-        )
     }
 
     private fun ensurePermissionsAndStart() {
@@ -139,6 +154,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshPersistenceStatus() {
         val batteryOk = PersistenceHelper.isIgnoringBatteryOptimizations(this)
         val shizuku = PersistenceHelper.isShizukuAvailable()
+        binding.batteryButton.isEnabled = !batteryOk
         binding.persistenceText.text = getString(
             R.string.persistence_status_fmt,
             if (batteryOk) "Exempt" else "Restricted",
