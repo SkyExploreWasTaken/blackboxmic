@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">BlackboxMic</string>
+    <string name="status_idle">Idle</string>
+    <string name="status_mic_denied">Microphone permission denied</string>
+    <string name="hint_server_url">Server WebSocket URL (ws:// or wss://)</string>
+    <string name="hint_device_id">Device ID</string>
+    <string name="hint_token">Auth Token</string>
+    <string name="btn_start">Start Stream</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_battery_exempt">Exempt Battery Optimization</string>
+    <string name="btn_hardening">Apply Root / Shizuku Hardening</string>
+    <string name="persistence_status_fmt">Battery: %1$s | Shizuku: %2$s</string>
+</resources>

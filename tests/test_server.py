@@ -1,0 +1,103 @@
+"""End-to-end WebSocket server tests."""
+
+import asyncio
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
+
+from blackboxmic.config import AppConfig, AuthConfig, ServerConfig, StorageConfig
+from blackboxmic.server import BlackboxServer
+
+OPUS_20MS_SILENCE = b"\xf8\xff\xfe"
+
+
+def _make_config(recordings_dir: Path) -> AppConfig:
+    return AppConfig(
+        server=ServerConfig(host="127.0.0.1", port=0),
+        storage=StorageConfig(
+            recordings_dir=recordings_dir,
+            flush_interval_seconds=0.1,
+            time_separator=":",
+        ),
+        auth=AuthConfig(devices={"galaxy-s22": "secret-token"}),
+    )
+
+
+def test_server_rejects_unauthorized(tmp_path: Path) -> None:
+    async def _run() -> None:
+        server = BlackboxServer(_make_config(tmp_path))
+        port = await server.start()
+        try:
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "start",
+                            "device_id": "galaxy-s22",
+                            "token": "wrong-token",
+                        }
+                    )
+                )
+                with pytest.raises(ConnectionClosed) as exc_info:
+                    await ws.recv()
+                assert exc_info.value.rcvd is not None
+                assert exc_info.value.rcvd.code == 4001
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+@pytest.mark.skipif(shutil.which("ffprobe") is None, reason="ffprobe not installed")
+def test_server_streams_and_handles_abrupt_disconnect(tmp_path: Path) -> None:
+    async def _run() -> Path:
+        server = BlackboxServer(_make_config(tmp_path))
+        port = await server.start()
+        try:
+            started_at = datetime(2026, 12, 10, 22, 5, 0, tzinfo=timezone.utc)
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "start",
+                            "device_id": "galaxy-s22",
+                            "token": "secret-token",
+                            "channels": 1,
+                            "sample_rate": 48000,
+                            "started_at": started_at.isoformat(),
+                        }
+                    )
+                )
+                resp = json.loads(await ws.recv())
+                assert resp["type"] == "started"
+                recorded_path = Path(resp["path"])
+
+                await ws.send(json.dumps({"type": "quality", "rtt_ms": 50, "dropped_frames": 0}))
+                hint = json.loads(await ws.recv())
+                assert hint["type"] == "bitrate_hint"
+                assert hint["bitrate_bps"] == 24000
+
+                for _ in range(30):
+                    await ws.send(OPUS_20MS_SILENCE)
+
+                await asyncio.sleep(0.15)
+                # Exit context without sending "stop" to simulate abrupt disconnect.
+            await asyncio.sleep(0.05)
+            return recorded_path
+        finally:
+            await server.stop()
+
+    recorded = asyncio.run(_run())
+    assert recorded == tmp_path / "galaxy-s22" / "2026" / "12" / "10" / "22:05.opus"
+    assert recorded.exists()
+
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(recorded), "-f", "null", "-"],
+        check=True,
+    )
