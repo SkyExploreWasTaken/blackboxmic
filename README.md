@@ -5,7 +5,7 @@ Device-loss and destroy-proof continuous audio streaming server.
 BlackboxMic receives live Opus audio frames over WebSocket and writes them into incrementally flushed Ogg/Opus files organized by device and recording start time:
 
 ```text
-<recordings_dir>/<device_id>/<YYYY>/<MM>/<DD>/<HH>:<MM>.opus
+<recordings_dir>/<device_id>/<YYYY>/<MM>/<DD>/<HH>-<MM>.opus
 ```
 
 Because Ogg pages are flushed to disk continuously, recordings remain playable up to the last flushed second even if the client device is destroyed or disconnects abruptly.

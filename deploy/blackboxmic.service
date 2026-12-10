@@ -1,0 +1,14 @@
+[Unit]
+Description=BlackboxMic Audio Streaming Server
+After=network.target
+
+[Service]
+Type=simple
+User=blackboxmic
+WorkingDirectory=/opt/blackboxmic
+ExecStart=/opt/blackboxmic/.venv/bin/blackboxmic-server --config /opt/blackboxmic/config.toml
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

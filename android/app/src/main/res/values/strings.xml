@@ -14,4 +14,9 @@
     <string name="btn_save">Save</string>
     <string name="msg_saved">Settings saved</string>
     <string name="msg_missing_token">Configure server and token in Settings first</string>
+    <string name="label_offline_limit">Offline Disk Fallback Limit</string>
+    <string name="limit_200mb">200 MB</string>
+    <string name="limit_500mb">500 MB</string>
+    <string name="limit_1gb">1 GB</string>
+    <string name="limit_infinite">Infinite (unlimited)</string>
 </resources>

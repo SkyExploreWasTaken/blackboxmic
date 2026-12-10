@@ -23,7 +23,7 @@ class StorageConfig:
 
     recordings_dir: Path = Path("./recordings")
     flush_interval_seconds: float = 2.0
-    time_separator: str = ":"
+    time_separator: str = "-"
 
 
 @dataclass(frozen=True)
@@ -59,7 +59,7 @@ def load_config(path: Path) -> AppConfig:
     if flush_interval <= 0:
         raise ValueError(f"storage.flush_interval_seconds must be > 0, got {flush_interval}")
 
-    time_separator = str(storage_raw.get("time_separator", ":"))
+    time_separator = str(storage_raw.get("time_separator", "-"))
     if not time_separator or "/" in time_separator or "\\" in time_separator:
         raise ValueError(f"Invalid storage.time_separator: {time_separator!r}")
 

@@ -1,5 +1,5 @@
 [server]
-host = "0.0.0.0"
+host = "127.0.0.1"
 port = 8765
 ping_interval_seconds = 20.0
 ping_timeout_seconds = 20.0
@@ -7,8 +7,8 @@ ping_timeout_seconds = 20.0
 [storage]
 recordings_dir = "./recordings"
 flush_interval_seconds = 2.0
-# Use ":" on Linux for HH:MM.opus; set to "-" for Windows/FAT32 compatibility later.
-time_separator = ":"
+# Cross-platform default ("-" works on Linux, macOS, Windows/NTFS, FAT32).
+time_separator = "-"
 
 [auth]
 # Map device_id -> pre-shared bearer token.

@@ -55,6 +55,44 @@
                 android:inputType="textPassword" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/label_offline_limit"
+            android:textStyle="bold" />
+
+        <RadioGroup
+            android:id="@+id/offlineLimitGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp">
+
+            <RadioButton
+                android:id="@+id/limit200Mb"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/limit_200mb" />
+
+            <RadioButton
+                android:id="@+id/limit500Mb"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/limit_500mb" />
+
+            <RadioButton
+                android:id="@+id/limit1Gb"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/limit_1gb" />
+
+            <RadioButton
+                android:id="@+id/limitInfinite"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/limit_infinite" />
+        </RadioGroup>
+
         <Button
             android:id="@+id/saveButton"
             android:layout_width="match_parent"

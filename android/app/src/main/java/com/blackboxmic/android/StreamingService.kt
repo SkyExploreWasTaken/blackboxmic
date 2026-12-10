@@ -37,10 +37,12 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
+import java.io.File
 import java.time.OffsetDateTime
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 class StreamingService : Service() {
@@ -67,7 +69,9 @@ class StreamingService : Service() {
     private val wsConnected = AtomicBoolean(false)
     private val activeWs = AtomicReference<WebSocket?>(null)
     private val packetQueue = LinkedBlockingDeque<ByteArray>(MAX_BUFFERED_FRAMES)
+    private val lastPingSentMs = AtomicLong(0L)
 
+    private lateinit var offlineBuffer: OfflineBuffer
     private var wakeLock: PowerManager.WakeLock? = null
     private var captureJob: Job? = null
     private var senderJob: Job? = null
@@ -78,6 +82,14 @@ class StreamingService : Service() {
         .build()
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        offlineBuffer = OfflineBuffer(
+            File(filesDir, "offline_queue"),
+            { Prefs.getOfflineLimitBytes(this) }
+        )
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -252,9 +264,8 @@ class StreamingService : Service() {
                         val opusPacket = ByteArray(bufferInfo.size)
                         outBuf.position(bufferInfo.offset)
                         outBuf.get(opusPacket)
-                        if (!packetQueue.offer(opusPacket)) {
-                            packetQueue.pollFirst()
-                            packetQueue.offer(opusPacket)
+                        if (!wsConnected.get() || !packetQueue.offer(opusPacket)) {
+                            offlineBuffer.enqueue(opusPacket)
                         }
                     }
                     codec.releaseOutputBuffer(outIdx, false)
@@ -304,6 +315,17 @@ class StreamingService : Service() {
                                 backoffMs = 1000L
                                 updateNotification("Streaming -> ${json.optString("path")}")
                             }
+                            "pong" -> {
+                                val sentAt = lastPingSentMs.getAndSet(0L)
+                                if (sentAt > 0L) {
+                                    val rttMs = System.currentTimeMillis() - sentAt
+                                    val qualityMsg = JSONObject()
+                                        .put("type", "quality")
+                                        .put("rtt_ms", rttMs)
+                                        .put("dropped_frames", offlineBuffer.evictedSegments)
+                                    webSocket.send(qualityMsg.toString())
+                                }
+                            }
                             "bitrate_hint" -> {
                                 val bps = json.optInt("bitrate_bps", 0)
                                 if (bps > 0) applyBitrateHint(bps)
@@ -327,11 +349,34 @@ class StreamingService : Service() {
             val ws = httpClient.newWebSocket(request, listener)
             activeWs.set(ws)
 
+            var lastQualityProbeAt = 0L
             while (running.get() && !sessionClosed.get()) {
                 if (wsConnected.get()) {
-                    val pkt = packetQueue.poll(50, TimeUnit.MILLISECONDS)
-                    if (pkt != null) {
-                        ws.send(pkt.toByteString())
+                    val now = System.currentTimeMillis()
+                    if (now - lastQualityProbeAt >= 5000L && lastPingSentMs.get() == 0L) {
+                        lastQualityProbeAt = now
+                        lastPingSentMs.set(now)
+                        ws.send(JSONObject().put("type", "ping").toString())
+                    }
+
+                    val offlineSeg = offlineBuffer.peekOldestSegment()
+                    if (offlineSeg != null) {
+                        val (segFile, segPackets) = offlineSeg
+                        var sentAll = true
+                        for (pkt in segPackets) {
+                            if (!wsConnected.get() || !ws.send(pkt.toByteString())) {
+                                sentAll = false
+                                break
+                            }
+                        }
+                        if (sentAll) {
+                            offlineBuffer.deleteSegment(segFile)
+                        }
+                    } else {
+                        val pkt = packetQueue.poll(50, TimeUnit.MILLISECONDS)
+                        if (pkt != null && !ws.send(pkt.toByteString())) {
+                            offlineBuffer.enqueue(pkt)
+                        }
                     }
                 } else {
                     delay(100)
@@ -369,6 +414,9 @@ class StreamingService : Service() {
         }
         captureJob?.cancel()
         senderJob?.cancel()
+        if (::offlineBuffer.isInitialized) {
+            offlineBuffer.close()
+        }
         wakeLock?.let {
             if (it.isHeld) runCatching { it.release() }
         }

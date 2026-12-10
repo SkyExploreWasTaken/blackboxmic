@@ -25,7 +25,7 @@ def open_recording_file(
     recordings_dir: Path,
     device_id: str,
     started_at: datetime,
-    time_separator: str = ":",
+    time_separator: str = "-",
     extension: str = "opus",
 ) -> tuple[Path, BinaryIO]:
     """Create and open a unique recording file at <root>/<device>/<YYYY>/<MM>/<DD>/<HH><sep><MM>.<ext>.

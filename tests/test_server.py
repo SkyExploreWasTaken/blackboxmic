@@ -23,7 +23,7 @@ def _make_config(recordings_dir: Path) -> AppConfig:
         storage=StorageConfig(
             recordings_dir=recordings_dir,
             flush_interval_seconds=0.1,
-            time_separator=":",
+            time_separator="-",
         ),
         auth=AuthConfig(devices={"galaxy-s22": "secret-token"}),
     )
@@ -94,7 +94,7 @@ def test_server_streams_and_handles_abrupt_disconnect(tmp_path: Path) -> None:
             await server.stop()
 
     recorded = asyncio.run(_run())
-    assert recorded == tmp_path / "galaxy-s22" / "2026" / "12" / "10" / "22:05.opus"
+    assert recorded == tmp_path / "galaxy-s22" / "2026" / "12" / "10" / "22-05.opus"
     assert recorded.exists()
 
     subprocess.run(

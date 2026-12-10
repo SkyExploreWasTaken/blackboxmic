@@ -19,7 +19,7 @@ def test_client_streams_real_opus_tone_to_server(tmp_path: Path) -> None:
         storage=StorageConfig(
             recordings_dir=tmp_path,
             flush_interval_seconds=0.2,
-            time_separator=":",
+            time_separator="-",
         ),
         auth=AuthConfig(devices={"galaxy-s22": "test-token"}),
     )
