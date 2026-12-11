@@ -20,7 +20,7 @@ admin_password = "change-me-admin-password"
 
 [transcription]
 enabled = true
-model_size = "large-v3-turbo"
+model_size = "medium"
 device = "cpu"
 compute_type = "int8"
 
