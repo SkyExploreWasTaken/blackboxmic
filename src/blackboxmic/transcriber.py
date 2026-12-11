@@ -6,7 +6,10 @@ import asyncio
 from contextlib import suppress
 import logging
 from pathlib import Path
+import subprocess
 from typing import Any
+
+import numpy as np
 
 from blackboxmic.config import TranscriptionConfig
 from blackboxmic.db import Database
@@ -92,10 +95,35 @@ class TranscriptionWorker:
             )
         return self._model
 
+    def _decode_audio_16k(self, full_path: Path) -> np.ndarray:
+        proc = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(full_path),
+                "-ar",
+                "16000",
+                "-ac",
+                "1",
+                "-f",
+                "f32le",
+                "pipe:1",
+            ],
+            capture_output=True,
+            check=True,
+        )
+        return np.frombuffer(proc.stdout, dtype=np.float32)
+
     def _transcribe_sync(self, full_path: Path, language: str | None) -> tuple[str, str]:
+        audio = self._decode_audio_16k(full_path)
+        if audio.size == 0:
+            return language or "", ""
         model = self._get_model()
         segments, info = model.transcribe(
-            str(full_path),
+            audio,
             language=language,
             vad_filter=True,
         )

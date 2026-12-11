@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "blackboxmic"
-version = "0.1.0"
+version = "0.1.0b10"
 description = "Device-loss/destroy-proof audio streaming server for continuous remote recording."
 readme = "README.md"
 license = "MIT"
