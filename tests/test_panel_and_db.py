@@ -397,7 +397,7 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
         port = await server.start()
         base = f"http://127.0.0.1:{port}"
         try:
-            server.transcriber.enqueue(rec_rel, "auto")
+            # Existing recording should be auto-queued on startup
             await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
 
             tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
@@ -412,6 +412,7 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
                     assert r.status == 200
                     html_text = await r.text()
                     assert rec_rel in html_text
+                    assert COMPAT_KEY in html_text
                 async with http.get(f"{base}/?q=nonexistentwordxyz") as r:
                     assert r.status == 200
                     assert rec_rel not in await r.text()

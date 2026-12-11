@@ -386,6 +386,12 @@ class Database:
                     (rel_path, text),
                 )
 
+    def get_transcribed_paths(self) -> set[str]:
+        rows = self._conn.execute(
+            "SELECT rel_path FROM transcripts WHERE status = 'done'"
+        ).fetchall()
+        return {str(r["rel_path"]) for r in rows}
+
     def get_transcripts(self, rel_paths: list[str]) -> dict[str, TranscriptRecord]:
         if not rel_paths:
             return {}

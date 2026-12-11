@@ -17,6 +17,7 @@ from aiohttp import web
 import qrcode
 import qrcode.image.svg
 
+from blackboxmic import __version__
 from blackboxmic.config import AppConfig
 from blackboxmic.db import Database, hash_password, verify_password_hash
 from blackboxmic.storage import sanitize_device_id
@@ -274,7 +275,10 @@ class WebPanel:
         err_html = f'<p style="color:var(--danger)">{html.escape(err)}</p>' if err else ""
         body = f"""
         <header>
-          <h1>BlackboxMic</h1>
+          <div>
+            <h1>BlackboxMic</h1>
+            <div class="muted">Server v{html.escape(__version__)} ({html.escape(COMPAT_KEY)})</div>
+          </div>
           <button class="btn btn-secondary btn-sm" type="button" onclick="toggleTheme()">Theme</button>
         </header>
         <div class="card" style="max-width:420px;margin:40px auto">
@@ -567,7 +571,7 @@ class WebPanel:
         <header>
           <div>
             <h1>BlackboxMic</h1>
-            <div class="muted">Hardware-bound audio streaming &amp; device manager</div>
+            <div class="muted">Hardware-bound audio streaming &amp; device manager · Server v{html.escape(__version__)} ({html.escape(COMPAT_KEY)})</div>
           </div>
           <div class="row">
             <a class="btn btn-secondary" href="/">Refresh</a>

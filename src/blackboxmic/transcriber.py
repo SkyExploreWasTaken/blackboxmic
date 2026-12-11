@@ -37,7 +37,28 @@ class TranscriptionWorker:
     def start(self) -> None:
         if not self.enabled or self._task is not None:
             return
+        self.enqueue_missing()
         self._task = asyncio.create_task(self._run_loop())
+
+    def enqueue_missing(self) -> int:
+        """Scan recordings_dir and queue any existing .opus files not yet transcribed."""
+        if not self.enabled or not self._recordings_dir.exists():
+            return 0
+        done = self._db.get_transcribed_paths()
+        files = [p for p in self._recordings_dir.rglob("*.opus") if p.is_file()]
+        files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        count = 0
+        for p in files:
+            try:
+                rel = p.relative_to(self._recordings_dir).as_posix()
+            except ValueError:
+                continue
+            if rel not in done:
+                self.enqueue(rel, None)
+                count += 1
+        if count:
+            logger.info("Queued %d untranscribed recording(s) on startup", count)
+        return count
 
     async def stop(self) -> None:
         if self._task is None:
