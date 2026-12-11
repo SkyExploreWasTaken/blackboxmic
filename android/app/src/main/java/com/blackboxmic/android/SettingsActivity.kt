@@ -1,10 +1,11 @@
 package com.blackboxmic.android
 
-import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.widget.EditText
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.blackboxmic.android.databinding.ActivitySettingsBinding
@@ -24,6 +25,13 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private val httpClient = OkHttpClient()
+    private var suppressMicSwitchListener = false
+
+    private val batteryLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        refreshPersistenceUi()
+    }
 
     private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents ?: return@registerForActivityResult
@@ -54,6 +62,10 @@ class SettingsActivity : AppCompatActivity() {
             Prefs.OFFLINE_LIMIT_INFINITE -> binding.limitInfinite.isChecked = true
             else -> binding.limit500Mb.isChecked = true
         }
+
+        suppressMicSwitchListener = true
+        binding.hideMicIconSwitch.isChecked = Prefs.isHideMicIcon(this)
+        suppressMicSwitchListener = false
 
         binding.scanQrButton.setOnClickListener {
             val opts = ScanOptions().apply {
@@ -92,12 +104,101 @@ class SettingsActivity : AppCompatActivity() {
             finish()
         }
 
-        binding.myRecordingsButton.setOnClickListener {
-            startActivity(Intent(this, RecordingsActivity::class.java))
+        binding.batteryButton.setOnClickListener {
+            if (!PersistenceHelper.isIgnoringBatteryOptimizations(this)) {
+                batteryLauncher.launch(PersistenceHelper.batteryExemptionIntent(this))
+            }
+        }
+
+        binding.rootHardeningButton.setOnClickListener {
+            CoroutineScope(Dispatchers.IO).launch {
+                val res = PersistenceHelper.applyRootHardening(this@SettingsActivity)
+                withContext(Dispatchers.Main) {
+                    binding.persistenceText.text = res
+                }
+            }
+        }
+
+        binding.shizukuHardeningButton.setOnClickListener {
+            PersistenceHelper.applyShizukuHardening(this) { res ->
+                runOnUiThread {
+                    binding.persistenceText.text = res
+                }
+            }
+        }
+
+        binding.hideMicIconSwitch.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressMicSwitchListener) return@setOnCheckedChangeListener
+            if (isChecked) {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.dialog_hide_mic_title)
+                    .setMessage(R.string.dialog_hide_mic_warning)
+                    .setCancelable(false)
+                    .setPositiveButton(R.string.btn_enable_anyway) { _, _ ->
+                        applyHideMicIndicator(true)
+                    }
+                    .setNegativeButton(android.R.string.cancel) { _, _ ->
+                        suppressMicSwitchListener = true
+                        binding.hideMicIconSwitch.isChecked = false
+                        suppressMicSwitchListener = false
+                    }
+                    .show()
+            } else {
+                applyHideMicIndicator(false)
+            }
         }
 
         binding.checkUpdatesButton.setOnClickListener {
             UpdateChecker.checkForUpdate(this, manual = true)
+        }
+
+        detectAndRefreshPrivileges()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshPersistenceUi()
+    }
+
+    private fun detectAndRefreshPrivileges() {
+        CoroutineScope(Dispatchers.IO).launch {
+            PersistenceHelper.detectPrivilegeMode()
+            withContext(Dispatchers.Main) {
+                refreshPersistenceUi()
+            }
+        }
+    }
+
+    private fun refreshPersistenceUi() {
+        val batteryOk = PersistenceHelper.isIgnoringBatteryOptimizations(this)
+        val mode = PersistenceHelper.detectedMode
+
+        binding.batteryButton.isEnabled = !batteryOk
+        binding.rootHardeningButton.visibility =
+            if (mode == PrivilegeMode.ROOT) View.VISIBLE else View.GONE
+        binding.shizukuHardeningButton.visibility =
+            if (mode == PrivilegeMode.SHIZUKU) View.VISIBLE else View.GONE
+        binding.hideMicIconSwitch.isEnabled = (mode == PrivilegeMode.ROOT)
+
+        val modeLabel = when (mode) {
+            PrivilegeMode.ROOT -> "Root (preferred)"
+            PrivilegeMode.SHIZUKU -> "Shizuku"
+            PrivilegeMode.NONE -> "None"
+        }
+        binding.persistenceText.text = getString(
+            R.string.persistence_status_fmt,
+            if (batteryOk) "Exempt" else "Restricted",
+            modeLabel
+        )
+    }
+
+    private fun applyHideMicIndicator(hide: Boolean) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val res = PersistenceHelper.setMicPrivacyIndicatorHidden(hide)
+            withContext(Dispatchers.Main) {
+                Prefs.setHideMicIcon(this@SettingsActivity, hide)
+                binding.persistenceText.text = res
+            }
         }
     }
 

@@ -254,7 +254,9 @@ class BlackboxServer:
             )
 
             flush_interval = self.config.storage.flush_interval_seconds
+            max_segment_seconds = self.config.storage.max_segment_seconds
             last_flush = time.monotonic()
+            segment_started_at = last_flush
 
             async def _periodic_flush() -> None:
                 nonlocal last_flush
@@ -269,8 +271,32 @@ class BlackboxServer:
             async for msg in ws:
                 if msg.type == WSMsgType.BINARY:
                     if not session.paused:
-                        writer.write_packet(msg.data)
                         now = time.monotonic()
+                        if (
+                            max_segment_seconds > 0
+                            and now - segment_started_at >= max_segment_seconds
+                        ):
+                            writer.close()
+                            self._active_writers.discard(writer)
+                            recording_path, file_obj = open_recording_file(
+                                self.config.storage.recordings_dir,
+                                device_id,
+                                datetime.now().astimezone(),
+                                time_separator=self.config.storage.time_separator,
+                            )
+                            writer = OggOpusWriter(
+                                file_obj,
+                                channels=channels,
+                                input_sample_rate=sample_rate,
+                            )
+                            self._active_writers.add(writer)
+                            session.writer = writer
+                            session.recording_path = recording_path
+                            segment_started_at = now
+                            last_flush = now
+                            logger.info("Rotated recording device=%s -> %s", device_id, recording_path)
+
+                        writer.write_packet(msg.data)
                         if now - last_flush >= flush_interval:
                             writer.flush(sync=True)
                             last_flush = now

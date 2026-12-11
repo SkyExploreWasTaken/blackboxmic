@@ -6,15 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.blackboxmic.android.databinding.ActivityMainBinding
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -29,12 +31,6 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.statusText.text = getString(R.string.status_mic_denied)
         }
-    }
-
-    private val batteryLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        refreshPersistenceStatus()
     }
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -52,11 +48,15 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         updateToggleButtons(Prefs.wasStreaming(this))
-        refreshPersistenceStatus()
+        detectPrivilegesOnStartup()
         UpdateChecker.checkForUpdate(this, manual = false)
 
         binding.settingsButton.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        binding.myRecordingsButton.setOnClickListener {
+            startActivity(Intent(this, RecordingsActivity::class.java))
         }
 
         binding.startButton.setOnClickListener {
@@ -75,26 +75,6 @@ class MainActivity : AppCompatActivity() {
             startService(svc)
             updateToggleButtons(false)
         }
-
-        binding.batteryButton.setOnClickListener {
-            if (PersistenceHelper.isIgnoringBatteryOptimizations(this)) {
-                refreshPersistenceStatus()
-            } else {
-                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-                batteryLauncher.launch(intent)
-            }
-        }
-
-        binding.hardeningButton.setOnClickListener {
-            if (PersistenceHelper.isShizukuAvailable() && !PersistenceHelper.hasShizukuPermission()) {
-                PersistenceHelper.requestShizukuPermission()
-            } else {
-                val result = PersistenceHelper.applyRootHardening(this)
-                binding.persistenceText.text = result
-            }
-        }
     }
 
     override fun onStart() {
@@ -108,14 +88,23 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    override fun onResume() {
-        super.onResume()
-        refreshPersistenceStatus()
-    }
-
     override fun onStop() {
         unregisterReceiver(statusReceiver)
         super.onStop()
+    }
+
+    private fun detectPrivilegesOnStartup() {
+        CoroutineScope(Dispatchers.IO).launch {
+            val mode = PersistenceHelper.detectPrivilegeMode()
+            withContext(Dispatchers.Main) {
+                val label = when (mode) {
+                    PrivilegeMode.ROOT -> "Root (preferred)"
+                    PrivilegeMode.SHIZUKU -> "Shizuku"
+                    PrivilegeMode.NONE -> "Standard"
+                }
+                binding.privilegeHintText.text = getString(R.string.privilege_mode_fmt, label)
+            }
+        }
     }
 
     private fun ensurePermissionsAndStart() {
@@ -150,16 +139,5 @@ class MainActivity : AppCompatActivity() {
     private fun updateToggleButtons(running: Boolean) {
         binding.startButton.isEnabled = !running
         binding.stopButton.isEnabled = running
-    }
-
-    private fun refreshPersistenceStatus() {
-        val batteryOk = PersistenceHelper.isIgnoringBatteryOptimizations(this)
-        val shizuku = PersistenceHelper.isShizukuAvailable()
-        binding.batteryButton.isEnabled = !batteryOk
-        binding.persistenceText.text = getString(
-            R.string.persistence_status_fmt,
-            if (batteryOk) "Exempt" else "Restricted",
-            if (shizuku) "Detected" else "Not running"
-        )
     }
 }

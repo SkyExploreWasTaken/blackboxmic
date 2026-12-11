@@ -102,3 +102,53 @@ def test_server_streams_and_handles_abrupt_disconnect(tmp_path: Path) -> None:
         ["ffmpeg", "-v", "error", "-i", str(recorded), "-f", "null", "-"],
         check=True,
     )
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_server_rotates_recording_losslessly(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        server=ServerConfig(host="127.0.0.1", port=0),
+        storage=StorageConfig(
+            recordings_dir=tmp_path,
+            db_path=tmp_path / "test.db",
+            flush_interval_seconds=0.1,
+            max_segment_seconds=0.15,
+            time_separator="-",
+        ),
+        auth=AuthConfig(devices={"galaxy-s22": "secret-token"}),
+    )
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        port = await server.start()
+        try:
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "start",
+                            "device_id": "galaxy-s22",
+                            "token": "secret-token",
+                        }
+                    )
+                )
+                started = json.loads(await ws.recv())
+                assert started["type"] == "started"
+
+                for _ in range(4):
+                    await ws.send(OPUS_20MS_SILENCE)
+                    await asyncio.sleep(0.08)
+
+                await ws.send(json.dumps({"type": "stop"}))
+                await ws.recv()
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+    opus_files = sorted(tmp_path.rglob("*.opus"))
+    assert len(opus_files) >= 2
+    for f in opus_files:
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(f), "-f", "null", "-"],
+            check=True,
+        )

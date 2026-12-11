@@ -9,7 +9,14 @@
     <string name="btn_stop">Stop</string>
     <string name="btn_battery_exempt">Exempt Battery Optimization</string>
     <string name="btn_hardening">Apply Root / Shizuku Hardening</string>
-    <string name="persistence_status_fmt">Battery: %1$s | Shizuku: %2$s</string>
+    <string name="persistence_status_fmt">Battery: %1$s | Privilege: %2$s</string>
+    <string name="privilege_mode_fmt">Privilege mode: %1$s</string>
+    <string name="btn_root_hardening">Apply Root Hardening</string>
+    <string name="btn_shizuku_hardening">Apply Shizuku Hardening</string>
+    <string name="switch_hide_mic_icon">Hide green mic indicator (Root only)</string>
+    <string name="dialog_hide_mic_title">Security Warning</string>
+    <string name="dialog_hide_mic_warning">This disables Android\'s system-wide microphone privacy indicator (camera_mic_icons_enabled=false). It hides a built-in OS security feature for all apps, not only BlackboxMic. Enable anyway?</string>
+    <string name="btn_enable_anyway">Enable Anyway</string>
     <string name="settings_title">Settings</string>
     <string name="btn_save">Save</string>
     <string name="msg_saved">Settings saved</string>

@@ -14,6 +14,7 @@ object Prefs {
     private const val KEY_TOKEN = "token"
     private const val KEY_WAS_STREAMING = "was_streaming"
     private const val KEY_OFFLINE_LIMIT_MB = "offline_limit_mb"
+    private const val KEY_HIDE_MIC_ICON = "hide_mic_icon"
 
     const val OFFLINE_LIMIT_INFINITE = -1
 
@@ -94,5 +95,12 @@ object Prefs {
 
     fun setWasStreaming(context: Context, active: Boolean) {
         prefs(context).edit().putBoolean(KEY_WAS_STREAMING, active).apply()
+    }
+
+    fun isHideMicIcon(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_HIDE_MIC_ICON, false)
+
+    fun setHideMicIcon(context: Context, hide: Boolean) {
+        prefs(context).edit().putBoolean(KEY_HIDE_MIC_ICON, hide).apply()
     }
 }

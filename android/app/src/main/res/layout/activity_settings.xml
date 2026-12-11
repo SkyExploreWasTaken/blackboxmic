@@ -142,20 +142,47 @@
             android:layout_marginTop="24dp"
             android:text="@string/btn_save" />
 
+        <TextView
+            android:id="@+id/persistenceText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:textStyle="bold" />
+
         <Button
-            android:id="@+id/myRecordingsButton"
-            style="?attr/materialButtonOutlinedStyle"
+            android:id="@+id/batteryButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_battery_exempt" />
+
+        <Button
+            android:id="@+id/rootHardeningButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_root_hardening" />
+
+        <Button
+            android:id="@+id/shizukuHardeningButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_shizuku_hardening" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/hideMicIconSwitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="@string/title_my_recordings" />
+            android:text="@string/switch_hide_mic_icon" />
 
         <Button
             android:id="@+id/checkUpdatesButton"
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="20dp"
             android:text="@string/btn_check_updates" />
     </LinearLayout>
 </ScrollView>

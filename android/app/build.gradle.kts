@@ -11,8 +11,8 @@ android {
         applicationId = "com.blackboxmic.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.0-beta.6"
+        versionCode = 4
+        versionName = "0.1.0-beta.7"
     }
 
     buildTypes {
@@ -37,6 +37,7 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+        aidl = true
     }
 }
 

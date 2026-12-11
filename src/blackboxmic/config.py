@@ -26,6 +26,7 @@ class StorageConfig:
     db_path: Path = Path("./blackboxmic.db")
     updates_dir: Path = Path("./updates")
     flush_interval_seconds: float = 2.0
+    max_segment_seconds: float = 3600.0
     time_separator: str = "-"
 
 
@@ -98,6 +99,7 @@ def load_config(path: Path) -> AppConfig:
             db_path=Path(storage_raw.get("db_path", "./blackboxmic.db")),
             updates_dir=Path(storage_raw.get("updates_dir", "./updates")),
             flush_interval_seconds=flush_interval,
+            max_segment_seconds=float(storage_raw.get("max_segment_seconds", 3600.0)),
             time_separator=time_separator,
         ),
         auth=AuthConfig(devices=devices),

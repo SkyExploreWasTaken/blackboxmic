@@ -62,24 +62,19 @@
                 android:text="@string/btn_stop" />
         </LinearLayout>
 
+        <Button
+            android:id="@+id/myRecordingsButton"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/title_my_recordings" />
+
         <TextView
-            android:id="@+id/persistenceText"
+            android:id="@+id/privilegeHintText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp" />
-
-        <Button
-            android:id="@+id/batteryButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_battery_exempt" />
-
-        <Button
-            android:id="@+id/hardeningButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_hardening" />
+            android:layout_marginTop="16dp"
+            android:textSize="13sp" />
     </LinearLayout>
 </ScrollView>
