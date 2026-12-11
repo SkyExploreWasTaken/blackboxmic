@@ -1,5 +1,6 @@
 package com.blackboxmic.android
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.widget.EditText
@@ -89,6 +90,10 @@ class SettingsActivity : AppCompatActivity() {
             )
             Toast.makeText(this, R.string.msg_saved, Toast.LENGTH_SHORT).show()
             finish()
+        }
+
+        binding.myRecordingsButton.setOnClickListener {
+            startActivity(Intent(this, RecordingsActivity::class.java))
         }
 
         binding.checkUpdatesButton.setOnClickListener {

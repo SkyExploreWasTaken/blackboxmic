@@ -143,6 +143,14 @@
             android:text="@string/btn_save" />
 
         <Button
+            android:id="@+id/myRecordingsButton"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/title_my_recordings" />
+
+        <Button
             android:id="@+id/checkUpdatesButton"
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="match_parent"

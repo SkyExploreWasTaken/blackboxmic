@@ -276,7 +276,7 @@ def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> N
     asyncio.run(_run())
 
 
-def test_device_portal_isolation(tmp_path: Path) -> None:
+def test_device_api_recordings_isolation(tmp_path: Path) -> None:
     from blackboxmic.config import AuthConfig
 
     cfg = _make_panel_config(tmp_path)
@@ -293,27 +293,58 @@ def test_device_portal_isolation(tmp_path: Path) -> None:
     file_a.write_bytes(b"OggS-A")
     file_b.write_bytes(b"OggS-B")
 
+    headers_a = {"X-Device-Id": "dev-a", "Authorization": "Bearer tok-a"}
+
     async def _run() -> None:
         server = BlackboxServer(cfg)
         port = await server.start()
         base = f"http://127.0.0.1:{port}"
         try:
-            async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as http:
-                async with http.post(
-                    f"{base}/device/login",
-                    data={"device_id": "dev-a", "api_key": "tok-a"},
-                ) as r:
-                    assert r.status == 200
-                    html_text = await r.text()
-                    assert "dev-a/2026/12/11/12-00.opus" in html_text
-                    assert "dev-b/2026/12/11/12-01.opus" not in html_text
+            async with ClientSession() as http:
+                # Web portal /device is removed
+                async with http.get(f"{base}/device") as r:
+                    assert r.status == 404
 
-                async with http.get(f"{base}/device/recordings/dev-a/2026/12/11/12-00.opus") as r:
+                async with http.get(f"{base}/api/device/recordings", headers=headers_a) as r:
+                    assert r.status == 200
+                    data = await r.json()
+                    paths = [item["rel_path"] for item in data["recordings"]]
+                    assert paths == ["dev-a/2026/12/11/12-00.opus"]
+
+                async with http.get(
+                    f"{base}/api/device/recordings/dev-a/2026/12/11/12-00.opus",
+                    headers=headers_a,
+                ) as r:
                     assert r.status == 200
                     assert await r.read() == b"OggS-A"
 
-                async with http.get(f"{base}/device/recordings/dev-b/2026/12/11/12-01.opus") as r:
+                async with http.get(
+                    f"{base}/api/device/recordings/dev-b/2026/12/11/12-01.opus",
+                    headers=headers_a,
+                ) as r:
                     assert r.status == 404
+
+                async with http.post(
+                    f"{base}/api/device/recordings/describe",
+                    json={
+                        "device_id": "dev-a",
+                        "api_key": "tok-a",
+                        "rel_path": "dev-a/2026/12/11/12-00.opus",
+                        "description": "From phone",
+                    },
+                ) as r:
+                    assert r.status == 200
+
+                async with http.post(
+                    f"{base}/api/device/recordings/delete",
+                    json={
+                        "device_id": "dev-a",
+                        "api_key": "tok-a",
+                        "rel_path": "dev-a/2026/12/11/12-00.opus",
+                    },
+                ) as r:
+                    assert r.status == 200
+                    assert not file_a.exists()
         finally:
             await server.stop()
 
