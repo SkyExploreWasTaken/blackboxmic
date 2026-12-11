@@ -1,0 +1,10 @@
+<resources>
+    <!-- Catppuccin Macchiato + Lavender -->
+    <color name="ctp_base">#24273A</color>
+    <color name="ctp_mantle">#1E2030</color>
+    <color name="ctp_surface0">#363A4F</color>
+    <color name="ctp_text">#CAD3F5</color>
+    <color name="ctp_subtext">#A5ADCB</color>
+    <color name="ctp_lavender">#B7BDF8</color>
+    <color name="ctp_on_lavender">#1E2030</color>
+</resources>

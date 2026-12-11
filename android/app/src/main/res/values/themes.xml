@@ -1,3 +1,13 @@
 <resources>
-    <style name="Theme.BlackboxMic" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Theme.BlackboxMic" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ctp_lavender</item>
+        <item name="colorOnPrimary">@color/ctp_on_lavender</item>
+        <item name="colorSurface">@color/ctp_mantle</item>
+        <item name="colorOnSurface">@color/ctp_text</item>
+        <item name="colorSurfaceVariant">@color/ctp_surface0</item>
+        <item name="colorOnSurfaceVariant">@color/ctp_subtext</item>
+        <item name="android:colorBackground">@color/ctp_base</item>
+        <item name="android:statusBarColor">@color/ctp_mantle</item>
+        <item name="android:navigationBarColor">@color/ctp_base</item>
+    </style>
 </resources>

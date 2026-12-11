@@ -22,6 +22,7 @@ def _make_config(recordings_dir: Path) -> AppConfig:
         server=ServerConfig(host="127.0.0.1", port=0),
         storage=StorageConfig(
             recordings_dir=recordings_dir,
+            db_path=recordings_dir / "test.db",
             flush_interval_seconds=0.1,
             time_separator="-",
         ),

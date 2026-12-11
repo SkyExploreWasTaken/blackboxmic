@@ -310,6 +310,16 @@ class StreamingService : Service() {
                     runCatching {
                         val json = JSONObject(text)
                         when (json.optString("type")) {
+                            "challenge" -> {
+                                val nonce = json.optString("nonce", "")
+                                if (nonce.isNotEmpty()) {
+                                    val signature = HardwareKeyManager.signChallenge(nonce)
+                                    val resp = JSONObject()
+                                        .put("type", "challenge_response")
+                                        .put("signature", signature)
+                                    webSocket.send(resp.toString())
+                                }
+                            }
                             "started" -> {
                                 wsConnected.set(true)
                                 backoffMs = 1000L

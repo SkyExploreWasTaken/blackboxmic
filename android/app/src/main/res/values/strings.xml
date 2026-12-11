@@ -19,4 +19,15 @@
     <string name="limit_500mb">500 MB</string>
     <string name="limit_1gb">1 GB</string>
     <string name="limit_infinite">Infinite (unlimited)</string>
+    <string name="label_pairing_section">Device Pairing</string>
+    <string name="btn_scan_qr">Scan QR Code</string>
+    <string name="hint_pairing_code">Pairing Code</string>
+    <string name="btn_pair_code">Pair</string>
+    <string name="qr_prompt">Scan BlackboxMic Panel QR Code</string>
+    <string name="msg_invalid_qr">Invalid BlackboxMic QR code</string>
+    <string name="msg_enter_url_and_code">Enter Server URL and Pairing Code</string>
+    <string name="msg_pair_failed">Pairing failed: %1$s</string>
+    <string name="dialog_name_title">Name This Device</string>
+    <string name="dialog_name_message">Choose a friendly name for this device in the web panel:</string>
+    <string name="msg_paired_named">Device paired and named</string>
 </resources>

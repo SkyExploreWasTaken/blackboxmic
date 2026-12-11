@@ -1,13 +1,42 @@
 package com.blackboxmic.android
 
+import android.os.Build
 import android.os.Bundle
+import android.widget.EditText
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.blackboxmic.android.databinding.ActivitySettingsBinding
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
+    private val httpClient = OkHttpClient()
+
+    private val qrLauncher = registerForActivityResult(ScanContract()) { result ->
+        val raw = result.contents ?: return@registerForActivityResult
+        runCatching {
+            val json = JSONObject(raw)
+            val url = json.getString("url")
+            val code = json.getString("code")
+            binding.urlInput.setText(url)
+            binding.pairCodeInput.setText(code)
+            pairWithServer(url, code)
+        }.onFailure {
+            Toast.makeText(this, R.string.msg_invalid_qr, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,6 +52,25 @@ class SettingsActivity : AppCompatActivity() {
             1024 -> binding.limit1Gb.isChecked = true
             Prefs.OFFLINE_LIMIT_INFINITE -> binding.limitInfinite.isChecked = true
             else -> binding.limit500Mb.isChecked = true
+        }
+
+        binding.scanQrButton.setOnClickListener {
+            val opts = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt(getString(R.string.qr_prompt))
+                setBeepEnabled(false)
+            }
+            qrLauncher.launch(opts)
+        }
+
+        binding.pairCodeButton.setOnClickListener {
+            val url = binding.urlInput.text?.toString().orEmpty().trim()
+            val code = binding.pairCodeInput.text?.toString().orEmpty().trim()
+            if (url.isEmpty() || code.isEmpty()) {
+                Toast.makeText(this, R.string.msg_enter_url_and_code, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            pairWithServer(url, code)
         }
 
         binding.saveButton.setOnClickListener {
@@ -41,6 +89,105 @@ class SettingsActivity : AppCompatActivity() {
             )
             Toast.makeText(this, R.string.msg_saved, Toast.LENGTH_SHORT).show()
             finish()
+        }
+    }
+
+    private fun toHttpBaseUrl(wsUrl: String): String {
+        val trimmed = wsUrl.trim().trimEnd('/')
+        return when {
+            trimmed.startsWith("wss://") -> "https://" + trimmed.removePrefix("wss://")
+            trimmed.startsWith("ws://") -> "http://" + trimmed.removePrefix("ws://")
+            else -> trimmed
+        }
+    }
+
+    private fun pairWithServer(wsUrl: String, code: String) {
+        binding.pairCodeButton.isEnabled = false
+        binding.scanQrButton.isEnabled = false
+
+        CoroutineScope(Dispatchers.IO).launch {
+            val outcome = runCatching {
+                val pubKey = HardwareKeyManager.getOrCreatePublicKeyBase64()
+                val bodyJson = JSONObject()
+                    .put("code", code.trim().uppercase())
+                    .put("public_key", pubKey)
+                    .put("model", Build.MODEL)
+                    .put("os_version", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+
+                val baseHttp = toHttpBaseUrl(wsUrl)
+                val req = Request.Builder()
+                    .url("$baseHttp/api/pair")
+                    .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+
+                httpClient.newCall(req).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        error("HTTP ${resp.code}: $text")
+                    }
+                    val resJson = JSONObject(text)
+                    resJson.getString("device_id") to resJson.getString("api_key")
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                binding.pairCodeButton.isEnabled = true
+                binding.scanQrButton.isEnabled = true
+                outcome.onSuccess { (deviceId, apiKey) ->
+                    Prefs.savePairedCredentials(this@SettingsActivity, wsUrl, deviceId, apiKey)
+                    binding.deviceIdInput.setText(deviceId)
+                    binding.tokenInput.setText(apiKey)
+                    promptForDeviceName(wsUrl, deviceId, apiKey)
+                }.onFailure { err ->
+                    Toast.makeText(
+                        this@SettingsActivity,
+                        getString(R.string.msg_pair_failed, err.message ?: "unknown"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun promptForDeviceName(wsUrl: String, deviceId: String, apiKey: String) {
+        val input = EditText(this).apply {
+            setText(Build.MODEL)
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.dialog_name_title)
+            .setMessage(R.string.dialog_name_message)
+            .setView(input)
+            .setCancelable(false)
+            .setPositiveButton(R.string.btn_save) { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isNotEmpty()) {
+                    sendDeviceName(wsUrl, deviceId, apiKey, name)
+                }
+            }
+            .show()
+    }
+
+    private fun sendDeviceName(wsUrl: String, deviceId: String, apiKey: String, customName: String) {
+        CoroutineScope(Dispatchers.IO).launch {
+            val baseHttp = toHttpBaseUrl(wsUrl)
+            val bodyJson = JSONObject()
+                .put("device_id", deviceId)
+                .put("api_key", apiKey)
+                .put("custom_name", customName)
+            val req = Request.Builder()
+                .url("$baseHttp/api/device/rename")
+                .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            val ok = runCatching { httpClient.newCall(req).execute().use { it.isSuccessful } }
+                .getOrDefault(false)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    this@SettingsActivity,
+                    if (ok) R.string.msg_paired_named else R.string.msg_saved,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 }

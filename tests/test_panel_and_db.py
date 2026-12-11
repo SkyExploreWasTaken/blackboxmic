@@ -1,0 +1,151 @@
+"""Tests for SQLite device DB, ECDSA challenge auth, pairing API, and web panel."""
+
+import asyncio
+import base64
+import json
+from pathlib import Path
+
+from aiohttp import ClientSession, CookieJar
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
+
+from blackboxmic.config import AppConfig, PanelConfig, ServerConfig, StorageConfig
+from blackboxmic.server import BlackboxServer
+
+OPUS_20MS_SILENCE = b"\xf8\xff\xfe"
+
+
+def _make_panel_config(tmp_path: Path) -> AppConfig:
+    return AppConfig(
+        server=ServerConfig(host="127.0.0.1", port=0),
+        storage=StorageConfig(
+            recordings_dir=tmp_path / "rec",
+            db_path=tmp_path / "test.db",
+            flush_interval_seconds=0.1,
+            time_separator="-",
+        ),
+        panel=PanelConfig(
+            enabled=True,
+            public_ws_url="ws://127.0.0.1:8765",
+            admin_username="admin",
+            admin_password="pw",
+            session_secret="test-secret",
+        ),
+    )
+
+
+def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
+    priv_key = ec.generate_private_key(ec.SECP256R1())
+    pub_b64 = base64.b64encode(
+        priv_key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    ).decode("ascii")
+
+    async def _run() -> None:
+        server = BlackboxServer(_make_panel_config(tmp_path))
+        port = await server.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            pair = server.db.create_pairing_token(ttl_seconds=300)
+
+            async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as http:
+                # Pair device
+                async with http.post(
+                    f"{base}/api/pair",
+                    json={
+                        "code": pair.code,
+                        "public_key": pub_b64,
+                        "model": "SM-S901B",
+                        "os_version": "Android 15",
+                    },
+                ) as resp:
+                    assert resp.status == 201
+                    creds = await resp.json()
+                    device_id = creds["device_id"]
+                    api_key = creds["api_key"]
+
+                # Pairing code cannot be reused
+                async with http.post(
+                    f"{base}/api/pair",
+                    json={"code": pair.code, "public_key": pub_b64},
+                ) as resp:
+                    assert resp.status == 403
+
+                # Rename device
+                async with http.post(
+                    f"{base}/api/device/rename",
+                    json={
+                        "device_id": device_id,
+                        "api_key": api_key,
+                        "custom_name": "My Galaxy S22",
+                    },
+                ) as resp:
+                    assert resp.status == 200
+
+                dev = server.db.get_device(device_id)
+                assert dev is not None
+                assert dev.custom_name == "My Galaxy S22"
+
+                # Admin login + dashboard check
+                async with http.post(
+                    f"{base}/login",
+                    data={"username": "admin", "password": "pw"},
+                ) as resp:
+                    assert resp.status == 200
+                    html_text = await resp.text()
+                    assert "My Galaxy S22" in html_text
+                    assert "SM-S901B" in html_text
+
+            # Connect over WebSocket with valid ECDSA signature
+            async with connect(f"ws://127.0.0.1:{port}/ws") as ws:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "start",
+                            "device_id": device_id,
+                            "token": api_key,
+                        }
+                    )
+                )
+                chal = json.loads(await ws.recv())
+                assert chal["type"] == "challenge"
+                sig = priv_key.sign(chal["nonce"].encode("utf-8"), ec.ECDSA(SHA256()))
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "challenge_response",
+                            "signature": base64.b64encode(sig).decode("ascii"),
+                        }
+                    )
+                )
+                started = json.loads(await ws.recv())
+                assert started["type"] == "started"
+                await ws.send(OPUS_20MS_SILENCE)
+                await ws.send(json.dumps({"type": "stop"}))
+
+            # Connect with invalid ECDSA signature -> rejected
+            async with connect(f"ws://127.0.0.1:{port}/ws") as ws:
+                await ws.send(
+                    json.dumps({"type": "start", "device_id": device_id, "token": api_key})
+                )
+                chal = json.loads(await ws.recv())
+                assert chal["type"] == "challenge"
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "challenge_response",
+                            "signature": base64.b64encode(b"bad-sig").decode("ascii"),
+                        }
+                    )
+                )
+                with pytest.raises(ConnectionClosed) as exc_info:
+                    await ws.recv()
+                assert exc_info.value.rcvd is not None
+                assert exc_info.value.rcvd.code == 4001
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())

@@ -7,6 +7,9 @@ dist/
 build/
 config.toml
 recordings/
+*.db
+*.db-wal
+*.db-shm
 agysession.sh
 android/.gradle/
 android/build/

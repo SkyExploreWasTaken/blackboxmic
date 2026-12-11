@@ -6,12 +6,18 @@ ping_timeout_seconds = 20.0
 
 [storage]
 recordings_dir = "./recordings"
+db_path = "./blackboxmic.db"
 flush_interval_seconds = 2.0
 # Cross-platform default ("-" works on Linux, macOS, Windows/NTFS, FAT32).
 time_separator = "-"
 
+[panel]
+enabled = true
+public_ws_url = "wss://bbm.example.com"
+admin_username = "admin"
+admin_password = "change-me-admin-password"
+
 [auth]
-# Map device_id -> pre-shared bearer token.
-# Replace with strong random tokens before exposing the server.
+# Optional static fallback devices (device_id -> bearer token).
 [auth.devices]
 galaxy-s22 = "change-me-to-a-long-random-token"

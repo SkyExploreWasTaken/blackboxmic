@@ -1,0 +1,10 @@
+<resources>
+    <!-- Catppuccin Latte + Lavender -->
+    <color name="ctp_base">#EFF1F5</color>
+    <color name="ctp_mantle">#E6E9EF</color>
+    <color name="ctp_surface0">#CCD0DA</color>
+    <color name="ctp_text">#4C4F69</color>
+    <color name="ctp_subtext">#6C6F85</color>
+    <color name="ctp_lavender">#7287FD</color>
+    <color name="ctp_on_lavender">#EFF1F5</color>
+</resources>

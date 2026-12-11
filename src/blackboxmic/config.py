@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+import secrets
 import tomllib
 
 
 @dataclass(frozen=True)
 class ServerConfig:
-    """Network and WebSocket server settings."""
+    """Network and WebSocket/HTTP server settings."""
 
     host: str = "127.0.0.1"
     port: int = 8765
@@ -19,18 +20,30 @@ class ServerConfig:
 
 @dataclass(frozen=True)
 class StorageConfig:
-    """Recording storage and Ogg flush settings."""
+    """Recording storage, database, and Ogg flush settings."""
 
     recordings_dir: Path = Path("./recordings")
+    db_path: Path = Path("./blackboxmic.db")
     flush_interval_seconds: float = 2.0
     time_separator: str = "-"
 
 
 @dataclass(frozen=True)
 class AuthConfig:
-    """Device authentication settings."""
+    """Static fallback device authentication settings."""
 
     devices: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PanelConfig:
+    """Web management panel settings."""
+
+    enabled: bool = True
+    public_ws_url: str = "ws://127.0.0.1:8765"
+    admin_username: str = "admin"
+    admin_password: str = ""
+    session_secret: str = ""
 
 
 @dataclass(frozen=True)
@@ -40,6 +53,7 @@ class AppConfig:
     server: ServerConfig = field(default_factory=ServerConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
     auth: AuthConfig = field(default_factory=AuthConfig)
+    panel: PanelConfig = field(default_factory=PanelConfig)
 
 
 def load_config(path: Path) -> AppConfig:
@@ -50,6 +64,7 @@ def load_config(path: Path) -> AppConfig:
     server_raw = raw.get("server", {})
     storage_raw = raw.get("storage", {})
     auth_raw = raw.get("auth", {})
+    panel_raw = raw.get("panel", {})
 
     port = int(server_raw.get("port", 8765))
     if not (1 <= port <= 65535):
@@ -66,6 +81,10 @@ def load_config(path: Path) -> AppConfig:
     devices_raw = auth_raw.get("devices", {})
     devices = {str(k): str(v) for k, v in devices_raw.items() if str(v)}
 
+    session_secret = str(panel_raw.get("session_secret", "")).strip()
+    if not session_secret:
+        session_secret = secrets.token_hex(32)
+
     return AppConfig(
         server=ServerConfig(
             host=str(server_raw.get("host", "127.0.0.1")),
@@ -75,8 +94,16 @@ def load_config(path: Path) -> AppConfig:
         ),
         storage=StorageConfig(
             recordings_dir=Path(storage_raw.get("recordings_dir", "./recordings")),
+            db_path=Path(storage_raw.get("db_path", "./blackboxmic.db")),
             flush_interval_seconds=flush_interval,
             time_separator=time_separator,
         ),
         auth=AuthConfig(devices=devices),
+        panel=PanelConfig(
+            enabled=bool(panel_raw.get("enabled", True)),
+            public_ws_url=str(panel_raw.get("public_ws_url", "ws://127.0.0.1:8765")).rstrip("/"),
+            admin_username=str(panel_raw.get("admin_username", "admin")),
+            admin_password=str(panel_raw.get("admin_password", "")),
+            session_secret=session_secret,
+        ),
     )

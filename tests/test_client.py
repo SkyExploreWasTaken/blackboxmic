@@ -18,6 +18,7 @@ def test_client_streams_real_opus_tone_to_server(tmp_path: Path) -> None:
         server=ServerConfig(host="127.0.0.1", port=0),
         storage=StorageConfig(
             recordings_dir=tmp_path,
+            db_path=tmp_path / "test.db",
             flush_interval_seconds=0.2,
             time_separator="-",
         ),

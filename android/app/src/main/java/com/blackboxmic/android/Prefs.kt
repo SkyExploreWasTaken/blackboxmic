@@ -1,10 +1,14 @@
 package com.blackboxmic.android
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 
 object Prefs {
     private const val FILE = "blackboxmic_prefs"
+    private const val SECRET_FILE = "blackboxmic_secrets"
     private const val KEY_URL = "server_url"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_TOKEN = "token"
@@ -13,11 +17,28 @@ object Prefs {
 
     const val OFFLINE_LIMIT_INFINITE = -1
 
-    private fun prefs(context: Context) =
+    private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    private fun secretPrefs(context: Context): SharedPreferences {
+        return runCatching {
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            EncryptedSharedPreferences.create(
+                context,
+                SECRET_FILE,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        }.getOrElse {
+            prefs(context)
+        }
+    }
+
     fun getServerUrl(context: Context): String =
-        prefs(context).getString(KEY_URL, "ws://192.168.1.100:8765") ?: "ws://192.168.1.100:8765"
+        prefs(context).getString(KEY_URL, "wss://bbm.skyexplorewt.net") ?: "wss://bbm.skyexplorewt.net"
 
     fun getDeviceId(context: Context): String =
         prefs(context).getString(
@@ -26,7 +47,7 @@ object Prefs {
         ) ?: "galaxy-s22"
 
     fun getToken(context: Context): String =
-        prefs(context).getString(KEY_TOKEN, "") ?: ""
+        secretPrefs(context).getString(KEY_TOKEN, "") ?: ""
 
     fun saveConfig(
         context: Context,
@@ -38,8 +59,25 @@ object Prefs {
         prefs(context).edit()
             .putString(KEY_URL, url.trim())
             .putString(KEY_DEVICE_ID, deviceId.trim())
-            .putString(KEY_TOKEN, token.trim())
             .putInt(KEY_OFFLINE_LIMIT_MB, offlineLimitMb)
+            .apply()
+        secretPrefs(context).edit()
+            .putString(KEY_TOKEN, token.trim())
+            .apply()
+    }
+
+    fun savePairedCredentials(
+        context: Context,
+        url: String,
+        deviceId: String,
+        apiKey: String
+    ) {
+        prefs(context).edit()
+            .putString(KEY_URL, url.trim())
+            .putString(KEY_DEVICE_ID, deviceId.trim())
+            .apply()
+        secretPrefs(context).edit()
+            .putString(KEY_TOKEN, apiKey.trim())
             .apply()
     }
 
