@@ -413,9 +413,14 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
                     html_text = await r.text()
                     assert rec_rel in html_text
                     assert COMPAT_KEY in html_text
+                    assert "Transcription Worker" in html_text
+                async with http.get(f"{base}/panel/state") as r:
+                    assert r.status == 200
+                    st = await r.json()
+                    assert st["transcriber"]["completed_count"] == 1
                 async with http.get(f"{base}/?q=nonexistentwordxyz") as r:
                     assert r.status == 200
-                    assert rec_rel not in await r.text()
+                    assert f"/panel/recordings/{rec_rel}" not in await r.text()
         finally:
             await server.stop()
 

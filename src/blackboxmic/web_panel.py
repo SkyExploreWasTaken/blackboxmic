@@ -567,6 +567,64 @@ class WebPanel:
         </div>
         """
 
+        # Transcription Worker status card
+        tr_status = self.server.transcriber.get_status() if self.server else {"enabled": False, "state": "disabled"}
+        tr_state = str(tr_status.get("state", "disabled"))
+        tr_badge_cls = {
+            "idle": "badge-ok",
+            "transcribing": "badge-warn",
+            "loading_model": "badge-warn",
+        }.get(tr_state, "badge-danger")
+        if tr_status.get("enabled"):
+            cur_job = (
+                f" | Current: <span class='mono'>{html.escape(str(tr_status['current_file']))}</span> "
+                f"({html.escape(str(tr_status.get('current_language', 'auto')))}, {tr_status.get('elapsed_seconds', 0)}s)"
+                if tr_status.get("current_file")
+                else ""
+            )
+            last_done = (
+                f"<div class='muted' style='margin-top:6px'>Last: <span class='mono'>{html.escape(str(tr_status['last_summary']))}</span></div>"
+                if tr_status.get("last_summary")
+                else ""
+            )
+            tr_card_html = f"""
+            <div class="card" id="transcriberCard">
+              <div class="row" style="justify-content:space-between">
+                <h2 style="margin:0">Transcription Worker</h2>
+                <span class="badge {tr_badge_cls}" id="trState">{html.escape(tr_state)}</span>
+              </div>
+              <div class="muted" style="margin-top:8px" id="trDetails">
+                Model: <span class="mono">{html.escape(str(tr_status['model_size']))}</span>
+                ({html.escape(str(tr_status['device']))} / {html.escape(str(tr_status['compute_type']))},
+                loaded: {'yes' if tr_status.get('model_loaded') else 'no'})
+                | Queued: <b id="trQueue">{tr_status.get('queue_size', 0)}</b>
+                | Done: <b id="trDone">{tr_status.get('completed_count', 0)}</b>
+                | Failed: <b id="trFail">{tr_status.get('failed_count', 0)}</b>{cur_job}
+              </div>
+              {last_done}
+            </div>
+            """
+            if not auto_refresh_script:
+                auto_refresh_script = """
+                <script>
+                  setInterval(async () => {
+                    try {
+                      const r = await fetch('/panel/state');
+                      if (!r.ok) return;
+                      const s = await r.json();
+                      const t = s.transcriber;
+                      if (!t) return;
+                      const badge = document.getElementById('trState');
+                      if (badge && badge.textContent !== t.state) window.location.reload();
+                      const q = document.getElementById('trQueue');
+                      if (q) q.textContent = t.queue_size;
+                    } catch (_) {}
+                  }, 3000);
+                </script>
+                """
+        else:
+            tr_card_html = '<div class="card"><h2>Transcription Worker</h2><p class="muted">Disabled in config.toml.</p></div>'
+
         body = f"""
         <header>
           <div>
@@ -590,6 +648,7 @@ class WebPanel:
           <h2>Live Recordings</h2>
           {live_html}
         </div>
+        {tr_card_html}
         <div class="card">
           <h2>Enrolled Devices</h2>
           {devices_table}
@@ -630,6 +689,7 @@ class WebPanel:
             {
                 "device_count": len(self.db.list_devices()),
                 "active_count": len(self.server.active_sessions) if self.server else 0,
+                "transcriber": self.server.transcriber.get_status() if self.server else None,
             }
         )
 

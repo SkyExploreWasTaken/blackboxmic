@@ -7,6 +7,7 @@ from contextlib import suppress
 import logging
 from pathlib import Path
 import subprocess
+import time
 from typing import Any
 
 import numpy as np
@@ -32,10 +33,39 @@ class TranscriptionWorker:
         self._queue: asyncio.Queue[tuple[str, str | None]] = asyncio.Queue()
         self._task: asyncio.Task[None] | None = None
         self._model: Any = None
+        self._state: str = "idle" if config.enabled else "disabled"
+        self._current_file: str | None = None
+        self._current_language: str | None = None
+        self._job_started_at: float | None = None
+        self._completed_count: int = 0
+        self._failed_count: int = 0
+        self._last_summary: str = ""
 
     @property
     def enabled(self) -> bool:
         return self._config.enabled
+
+    def get_status(self) -> dict[str, Any]:
+        elapsed = (
+            round(time.monotonic() - self._job_started_at, 1)
+            if self._job_started_at is not None
+            else None
+        )
+        return {
+            "enabled": self._config.enabled,
+            "state": self._state,
+            "model_size": self._config.model_size,
+            "device": self._config.device,
+            "compute_type": self._config.compute_type,
+            "model_loaded": self._model is not None,
+            "current_file": self._current_file,
+            "current_language": self._current_language or "auto",
+            "elapsed_seconds": elapsed,
+            "queue_size": self._queue.qsize(),
+            "completed_count": self._completed_count,
+            "failed_count": self._failed_count,
+            "last_summary": self._last_summary,
+        }
 
     def start(self) -> None:
         if not self.enabled or self._task is not None:
@@ -80,6 +110,7 @@ class TranscriptionWorker:
 
     def _get_model(self) -> Any:
         if self._model is None:
+            self._state = "loading_model"
             from faster_whisper import WhisperModel
 
             logger.info(
@@ -122,6 +153,7 @@ class TranscriptionWorker:
         if audio.size == 0:
             return language or "", ""
         model = self._get_model()
+        self._state = "transcribing"
         segments, info = model.transcribe(
             audio,
             language=language,
@@ -135,6 +167,10 @@ class TranscriptionWorker:
         loop = asyncio.get_running_loop()
         while True:
             rel_path, language = await self._queue.get()
+            self._current_file = rel_path
+            self._current_language = language
+            self._job_started_at = time.monotonic()
+            self._state = "transcribing" if self._model is not None else "loading_model"
             try:
                 full_path = self._recordings_dir / rel_path
                 if not full_path.is_file():
@@ -152,9 +188,20 @@ class TranscriptionWorker:
                     language=detected_lang,
                     text=text,
                 )
+                elapsed = time.monotonic() - self._job_started_at
+                self._completed_count += 1
+                self._last_summary = (
+                    f"{rel_path} [{detected_lang or '?'}] ({len(text)} chars, {elapsed:.1f}s)"
+                )
                 logger.info("Transcribed %s [%s] (%d chars)", rel_path, detected_lang, len(text))
             except Exception as exc:
+                self._failed_count += 1
+                self._last_summary = f"Error on {rel_path}: {exc}"
                 logger.warning("Transcription failed for %s: %s", rel_path, exc)
                 self._db.set_transcript(rel_path, status="error", error=str(exc)[:200])
             finally:
+                self._current_file = None
+                self._current_language = None
+                self._job_started_at = None
+                self._state = "idle"
                 self._queue.task_done()
