@@ -1,4 +1,4 @@
-"""Catppuccin Latte/Macchiato web management panel and device pairing API."""
+"""Catppuccin Latte/Macchiato web management panel, live controls, and update API."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import io
 import json
 from pathlib import Path
 import time
+from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from aiohttp import web
 import qrcode
@@ -16,6 +18,9 @@ import qrcode.image.svg
 
 from blackboxmic.config import AppConfig
 from blackboxmic.db import Database
+
+if TYPE_CHECKING:
+    from blackboxmic.server import BlackboxServer
 
 _COOKIE_NAME = "blackboxmic_session"
 _SESSION_TTL_SECONDS = 86400 * 7
@@ -113,7 +118,7 @@ def _base_html(title: str, body: str) -> str:
     color: var(--text);
     line-height: 1.5;
   }}
-  .container {{ max-width: 960px; margin: 0 auto; padding: 24px 16px; }}
+  .container {{ max-width: 1040px; margin: 0 auto; padding: 24px 16px; }}
   header {{
     display: flex; align-items: center; justify-content: space-between;
     gap: 12px; margin-bottom: 24px; flex-wrap: wrap;
@@ -125,6 +130,7 @@ def _base_html(title: str, body: str) -> str:
     border-radius: 12px;
     padding: 18px;
     margin-bottom: 18px;
+    overflow-x: auto;
   }}
   .btn {{
     display: inline-flex; align-items: center; justify-content: center;
@@ -142,12 +148,13 @@ def _base_html(title: str, body: str) -> str:
     background: var(--bg); color: var(--text); font-size: 14px;
   }}
   table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
-  th, td {{ text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }}
+  th, td {{ text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }}
   th {{ color: var(--subtext); font-weight: 600; }}
   .badge {{
     display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
   }}
   .badge-ok {{ background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }}
+  .badge-warn {{ background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }}
   .badge-danger {{ background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); }}
   .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
   .muted {{ color: var(--subtext); font-size: 13px; }}
@@ -158,6 +165,7 @@ def _base_html(title: str, body: str) -> str:
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;
   }}
+  audio {{ height: 32px; max-width: 280px; }}
 </style>
 <script>
   (function() {{
@@ -183,23 +191,37 @@ def _base_html(title: str, body: str) -> str:
 
 
 class WebPanel:
-    """HTTP handlers for the admin panel and public device pairing/rename APIs."""
+    """HTTP handlers for the admin panel, recordings playback, live control, and update API."""
 
-    def __init__(self, config: AppConfig, db: Database) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        db: Database,
+        server: BlackboxServer | None = None,
+    ) -> None:
         self.config = config
         self.db = db
+        self.server = server
 
     def register_routes(self, app: web.Application) -> None:
         app.router.add_get("/login", self.handle_login_page)
         app.router.add_post("/login", self.handle_login_post)
         app.router.add_post("/logout", self.handle_logout)
+        app.router.add_get("/panel/pair", self.handle_create_pair)
         app.router.add_post("/panel/pair", self.handle_create_pair)
+        app.router.add_get("/panel/state", self.handle_panel_state)
         app.router.add_post("/panel/devices/{device_id}/rename", self.handle_panel_rename)
         app.router.add_post("/panel/devices/{device_id}/reset", self.handle_panel_reset)
         app.router.add_post("/panel/devices/{device_id}/revoke", self.handle_panel_revoke)
         app.router.add_post("/panel/devices/{device_id}/delete", self.handle_panel_delete)
+        app.router.add_post("/panel/sessions/{device_id}/pause", self.handle_session_pause)
+        app.router.add_post("/panel/sessions/{device_id}/resume", self.handle_session_resume)
+        app.router.add_post("/panel/sessions/{device_id}/force-stop", self.handle_session_force_stop)
+        app.router.add_get("/panel/recordings/{rel_path:.+}", self.handle_get_recording)
         app.router.add_post("/api/pair", self.handle_api_pair)
         app.router.add_post("/api/device/rename", self.handle_api_device_rename)
+        app.router.add_get("/api/update/latest", self.handle_api_update_latest)
+        app.router.add_get("/api/update/apk", self.handle_api_update_apk)
 
     def _current_user(self, request: web.Request) -> str | None:
         return _verify_session(
@@ -276,17 +298,22 @@ class WebPanel:
         if self._current_user(request) is None:
             raise web.HTTPFound("/login")
 
-        banner_html = ""
-        if banner_msg:
-            banner_html = f'<div class="banner">{banner_msg}</div>'
+        banner_html = f'<div class="banner">{banner_msg}</div>' if banner_msg else ""
 
         pair_html = ""
+        auto_refresh_script = ""
+        devices = self.db.list_devices()
+        active_sessions = self.server.active_sessions if self.server else {}
+
         if pair_code:
             qr_payload = json.dumps({"url": self.config.panel.public_ws_url, "code": pair_code})
             svg = _qr_svg(qr_payload)
             pair_html = f"""
             <div class="card">
-              <h3>Pair New Device</h3>
+              <div class="row" style="justify-content:space-between">
+                <h3>Pair New Device</h3>
+                <a class="btn btn-secondary btn-sm" href="/">Close</a>
+              </div>
               <div class="row">
                 <div class="qr-box">{svg}</div>
                 <div>
@@ -298,8 +325,64 @@ class WebPanel:
               </div>
             </div>
             """
+            # Auto-reload when a new device pairs so it appears immediately.
+            auto_refresh_script = f"""
+            <script>
+              const initialDevices = {len(devices)};
+              setInterval(async () => {{
+                try {{
+                  const r = await fetch('/panel/state');
+                  if (!r.ok) return;
+                  const s = await r.json();
+                  if (s.device_count !== initialDevices) window.location.href = '/';
+                }} catch (_) {{}}
+              }}, 2500);
+            </script>
+            """
 
-        devices = self.db.list_devices()
+        # Live Recordings section (Pause / Resume / Force Stop only)
+        live_rows = []
+        for dev_id, sess in active_sessions.items():
+            dev_obj = self.db.get_device(dev_id)
+            label = dev_obj.custom_name if dev_obj else dev_id
+            state_badge = (
+                '<span class="badge badge-warn">Paused</span>'
+                if sess.paused
+                else '<span class="badge badge-ok">Live</span>'
+            )
+            pause_btn = (
+                f'<form method="post" action="/panel/sessions/{html.escape(dev_id)}/resume">'
+                f'<button class="btn btn-sm" type="submit">Resume</button></form>'
+                if sess.paused
+                else f'<form method="post" action="/panel/sessions/{html.escape(dev_id)}/pause">'
+                f'<button class="btn btn-secondary btn-sm" type="submit">Pause</button></form>'
+            )
+            live_rows.append(
+                f"""
+                <tr>
+                  <td><b>{html.escape(label)}</b> <span class="muted mono">({html.escape(dev_id)})</span></td>
+                  <td class="mono">{html.escape(sess.recording_path.name)}</td>
+                  <td>{state_badge}</td>
+                  <td>
+                    <div class="row">
+                      {pause_btn}
+                      <form method="post" action="/panel/sessions/{html.escape(dev_id)}/force-stop">
+                        <button class="btn btn-danger btn-sm" type="submit">Force Stop</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+                """
+            )
+        live_html = (
+            "<table><thead><tr><th>Device</th><th>File</th><th>State</th><th>Controls</th></tr></thead><tbody>"
+            + "".join(live_rows)
+            + "</tbody></table>"
+            if live_rows
+            else '<p class="muted">No active live streams right now.</p>'
+        )
+
+        # Enrolled Devices section
         rows_html = []
         for dev in devices:
             status_badge = (
@@ -347,13 +430,25 @@ class WebPanel:
             else '<p class="muted">No enrolled devices yet. Click "Pair New Device" to add one.</p>'
         )
 
-        rec_items = self._recent_recordings(limit=15)
-        rec_rows = "".join(
-            f'<tr><td class="mono">{html.escape(rel)}</td><td class="mono">{size // 1024} KB</td></tr>'
-            for rel, size in rec_items
-        )
+        # Recent Recordings section with inline <audio> player
+        rec_items = self._recent_recordings(limit=20)
+        rec_rows = []
+        for rel, size in rec_items:
+            url_path = "/panel/recordings/" + quote(rel, safe="/")
+            rec_rows.append(
+                f"""
+                <tr>
+                  <td class="mono">{html.escape(rel)}</td>
+                  <td class="mono">{max(1, size // 1024)} KB</td>
+                  <td><audio controls preload="none" src="{html.escape(url_path)}"></audio></td>
+                  <td><a class="btn btn-secondary btn-sm" href="{html.escape(url_path)}" download>Download</a></td>
+                </tr>
+                """
+            )
         rec_html = (
-            f"<table><thead><tr><th>Recording Path</th><th>Size</th></tr></thead><tbody>{rec_rows}</tbody></table>"
+            "<table><thead><tr><th>Recording Path</th><th>Size</th><th>Listen</th><th>File</th></tr></thead><tbody>"
+            + "".join(rec_rows)
+            + "</tbody></table>"
             if rec_rows
             else '<p class="muted">No recordings yet.</p>'
         )
@@ -365,6 +460,7 @@ class WebPanel:
             <div class="muted">Hardware-bound audio streaming &amp; device manager</div>
           </div>
           <div class="row">
+            <a class="btn btn-secondary" href="/">Refresh</a>
             <form method="post" action="/panel/pair">
               <button class="btn" type="submit">Pair New Device</button>
             </form>
@@ -377,6 +473,10 @@ class WebPanel:
         {banner_html}
         {pair_html}
         <div class="card">
+          <h2>Live Recordings</h2>
+          {live_html}
+        </div>
+        <div class="card">
           <h2>Enrolled Devices</h2>
           {devices_table}
         </div>
@@ -384,10 +484,11 @@ class WebPanel:
           <h2>Recent Recordings</h2>
           {rec_html}
         </div>
+        {auto_refresh_script}
         """
         return web.Response(text=_base_html("BlackboxMic Panel", body), content_type="text/html")
 
-    def _recent_recordings(self, limit: int = 15) -> list[tuple[str, int]]:
+    def _recent_recordings(self, limit: int = 20) -> list[tuple[str, int]]:
         root = self.config.storage.recordings_dir
         if not root.exists():
             return []
@@ -396,11 +497,21 @@ class WebPanel:
         result: list[tuple[str, int]] = []
         for p in files[:limit]:
             try:
-                rel = str(p.relative_to(root))
+                rel = p.relative_to(root).as_posix()
             except ValueError:
                 rel = str(p)
             result.append((rel, p.stat().st_size))
         return result
+
+    async def handle_panel_state(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            return web.json_response({"error": "Unauthorized"}, status=401)
+        return web.json_response(
+            {
+                "device_count": len(self.db.list_devices()),
+                "active_count": len(self.server.active_sessions) if self.server else 0,
+            }
+        )
 
     async def handle_create_pair(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
@@ -448,6 +559,37 @@ class WebPanel:
         device_id = request.match_info["device_id"]
         self.db.delete_device(device_id)
         raise web.HTTPFound("/")
+
+    async def handle_session_pause(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        if self.server:
+            await self.server.control_session(request.match_info["device_id"], "pause")
+        raise web.HTTPFound("/")
+
+    async def handle_session_resume(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        if self.server:
+            await self.server.control_session(request.match_info["device_id"], "resume")
+        raise web.HTTPFound("/")
+
+    async def handle_session_force_stop(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        if self.server:
+            await self.server.control_session(request.match_info["device_id"], "force_stop")
+        raise web.HTTPFound("/")
+
+    async def handle_get_recording(self, request: web.Request) -> web.StreamResponse:
+        if self._current_user(request) is None:
+            raise web.HTTPUnauthorized()
+        rel_path = request.match_info["rel_path"]
+        root = self.config.storage.recordings_dir.resolve()
+        target = (root / rel_path).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(target, headers={"Content-Type": "audio/ogg"})
 
     async def handle_api_pair(self, request: web.Request) -> web.Response:
         try:
@@ -498,3 +640,21 @@ class WebPanel:
             return web.json_response({"error": "Invalid custom_name"}, status=400)
 
         return web.json_response({"ok": True, "custom_name": custom_name})
+
+    async def handle_api_update_latest(self, request: web.Request) -> web.Response:
+        manifest_path = self.config.storage.updates_dir / "latest.json"
+        if not manifest_path.is_file():
+            return web.json_response({"error": "No update manifest available"}, status=404)
+        return web.Response(text=manifest_path.read_text("utf-8"), content_type="application/json")
+
+    async def handle_api_update_apk(self, request: web.Request) -> web.StreamResponse:
+        apk_path = self.config.storage.updates_dir / "blackboxmic.apk"
+        if not apk_path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(
+            apk_path,
+            headers={
+                "Content-Type": "application/vnd.android.package-archive",
+                "Content-Disposition": 'attachment; filename="blackboxmic.apk"',
+            },
+        )

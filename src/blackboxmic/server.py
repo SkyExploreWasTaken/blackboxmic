@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import datetime
 import hmac
 import json
@@ -24,6 +25,18 @@ from blackboxmic.storage import open_recording_file, sanitize_device_id
 from blackboxmic.web_panel import WebPanel
 
 logger = logging.getLogger("blackboxmic.server")
+
+
+@dataclass
+class ActiveSession:
+    """Tracks an active WebSocket recording session for live panel control."""
+
+    device_id: str
+    ws: web.WebSocketResponse
+    writer: OggOpusWriter
+    recording_path: Path
+    started_at: str
+    paused: bool = False
 
 
 def _extract_bearer_token(request: web.Request) -> str | None:
@@ -67,7 +80,8 @@ class BlackboxServer:
     def __init__(self, config: AppConfig) -> None:
         self.config = config
         self.db = Database(config.storage.db_path)
-        self.panel = WebPanel(config, self.db)
+        self.active_sessions: dict[str, ActiveSession] = {}
+        self.panel = WebPanel(config, self.db, self)
         self._runner: web.AppRunner | None = None
         self._site: web.TCPSite | None = None
         self._active_writers: set[OggOpusWriter] = set()
@@ -78,6 +92,28 @@ class BlackboxServer:
         app.router.add_get("/ws", self._handle_websocket)
         self.panel.register_routes(app)
         return app
+
+    async def control_session(self, device_id: str, action: str) -> bool:
+        """Send pause, resume, or force_stop to a live recording session."""
+        session = self.active_sessions.get(device_id)
+        if session is None or session.ws.closed:
+            return False
+        if action == "pause":
+            session.paused = True
+            await session.ws.send_str(json.dumps({"type": "control", "action": "pause"}))
+            return True
+        if action == "resume":
+            session.paused = False
+            await session.ws.send_str(json.dumps({"type": "control", "action": "resume"}))
+            return True
+        if action == "force_stop":
+            with suppress(Exception):
+                await session.ws.send_str(
+                    json.dumps({"type": "control", "action": "force_stop"})
+                )
+                await session.ws.close(code=1000, message=b"Force stopped by admin")
+            return True
+        return False
 
     async def start(self) -> int:
         """Start listening for HTTP/WebSocket connections and return the bound port."""
@@ -105,6 +141,7 @@ class BlackboxServer:
         for writer in list(self._active_writers):
             writer.close()
         self._active_writers.clear()
+        self.active_sessions.clear()
         if self._runner is not None:
             await self._runner.cleanup()
             self._runner = None
@@ -127,6 +164,7 @@ class BlackboxServer:
         writer: OggOpusWriter | None = None
         flush_task: asyncio.Task[None] | None = None
         recording_path: Path | None = None
+        session_device_id: str | None = None
 
         try:
             first_msg = await asyncio.wait_for(ws.receive(), timeout=15.0)
@@ -194,6 +232,15 @@ class BlackboxServer:
                 input_sample_rate=sample_rate,
             )
             self._active_writers.add(writer)
+            session_device_id = device_id
+            session = ActiveSession(
+                device_id=device_id,
+                ws=ws,
+                writer=writer,
+                recording_path=recording_path,
+                started_at=started_at.isoformat(),
+            )
+            self.active_sessions[device_id] = session
 
             logger.info("Started recording device=%s -> %s", device_id, recording_path)
             await ws.send_str(
@@ -221,11 +268,12 @@ class BlackboxServer:
 
             async for msg in ws:
                 if msg.type == WSMsgType.BINARY:
-                    writer.write_packet(msg.data)
-                    now = time.monotonic()
-                    if now - last_flush >= flush_interval:
-                        writer.flush(sync=True)
-                        last_flush = now
+                    if not session.paused:
+                        writer.write_packet(msg.data)
+                        now = time.monotonic()
+                        if now - last_flush >= flush_interval:
+                            writer.flush(sync=True)
+                            last_flush = now
                 elif msg.type == WSMsgType.TEXT:
                     ctrl = json.loads(msg.data)
                     if not isinstance(ctrl, dict):
@@ -261,6 +309,10 @@ class BlackboxServer:
                 flush_task.cancel()
                 with suppress(asyncio.CancelledError):
                     await flush_task
+            if session_device_id is not None:
+                cur = self.active_sessions.get(session_device_id)
+                if cur is not None and cur.ws is ws:
+                    self.active_sessions.pop(session_device_id, None)
             if writer is not None:
                 writer.close()
                 self._active_writers.discard(writer)

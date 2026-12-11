@@ -24,6 +24,7 @@ class StorageConfig:
 
     recordings_dir: Path = Path("./recordings")
     db_path: Path = Path("./blackboxmic.db")
+    updates_dir: Path = Path("./updates")
     flush_interval_seconds: float = 2.0
     time_separator: str = "-"
 
@@ -95,6 +96,7 @@ def load_config(path: Path) -> AppConfig:
         storage=StorageConfig(
             recordings_dir=Path(storage_raw.get("recordings_dir", "./recordings")),
             db_path=Path(storage_raw.get("db_path", "./blackboxmic.db")),
+            updates_dir=Path(storage_raw.get("updates_dir", "./updates")),
             flush_interval_seconds=flush_interval,
             time_separator=time_separator,
         ),

@@ -66,6 +66,7 @@ class StreamingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = AtomicBoolean(false)
+    private val paused = AtomicBoolean(false)
     private val wsConnected = AtomicBoolean(false)
     private val activeWs = AtomicReference<WebSocket?>(null)
     private val packetQueue = LinkedBlockingDeque<ByteArray>(MAX_BUFFERED_FRAMES)
@@ -245,7 +246,7 @@ class StreamingService : Service() {
         try {
             while (running.get() && scope.isActive) {
                 val read = audioRecord.read(pcmBuf, 0, pcmBuf.size, AudioRecord.READ_BLOCKING)
-                if (read > 0) {
+                if (read > 0 && !paused.get()) {
                     val inIdx = codec.dequeueInputBuffer(10_000)
                     if (inIdx >= 0) {
                         val inBuf = codec.getInputBuffer(inIdx)
@@ -339,6 +340,23 @@ class StreamingService : Service() {
                             "bitrate_hint" -> {
                                 val bps = json.optInt("bitrate_bps", 0)
                                 if (bps > 0) applyBitrateHint(bps)
+                            }
+                            "control" -> {
+                                when (json.optString("action")) {
+                                    "pause" -> {
+                                        paused.set(true)
+                                        updateNotification("Paused by server")
+                                    }
+                                    "resume" -> {
+                                        paused.set(false)
+                                        updateNotification("Streaming resumed")
+                                    }
+                                    "force_stop" -> {
+                                        Prefs.setWasStreaming(this@StreamingService, false)
+                                        stopStreaming()
+                                        stopSelf()
+                                    }
+                                }
                             }
                         }
                     }

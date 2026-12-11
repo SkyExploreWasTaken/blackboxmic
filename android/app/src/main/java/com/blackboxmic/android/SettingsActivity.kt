@@ -90,6 +90,10 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.msg_saved, Toast.LENGTH_SHORT).show()
             finish()
         }
+
+        binding.checkUpdatesButton.setOnClickListener {
+            UpdateChecker.checkForUpdate(this, manual = true)
+        }
     }
 
     private fun toHttpBaseUrl(wsUrl: String): String {

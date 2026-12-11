@@ -7,6 +7,7 @@ dist/
 build/
 config.toml
 recordings/
+updates/*.apk
 *.db
 *.db-wal
 *.db-shm

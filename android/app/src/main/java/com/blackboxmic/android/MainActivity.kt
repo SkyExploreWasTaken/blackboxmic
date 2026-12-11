@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
 
         updateToggleButtons(Prefs.wasStreaming(this))
         refreshPersistenceStatus()
+        UpdateChecker.checkForUpdate(this, manual = false)
 
         binding.settingsButton.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))

@@ -30,4 +30,12 @@
     <string name="dialog_name_title">Name This Device</string>
     <string name="dialog_name_message">Choose a friendly name for this device in the web panel:</string>
     <string name="msg_paired_named">Device paired and named</string>
+    <string name="btn_check_updates">Check for Updates</string>
+    <string name="dialog_update_title">Update Available</string>
+    <string name="dialog_update_msg">Version %1$s is available (current: %2$s). Download and install?</string>
+    <string name="btn_install_update">Update</string>
+    <string name="msg_up_to_date">Already up to date (v%1$s)</string>
+    <string name="msg_downloading_update">Downloading update…</string>
+    <string name="msg_update_check_failed">Update check failed</string>
+    <string name="msg_update_failed">Update failed: %1$s</string>
 </resources>

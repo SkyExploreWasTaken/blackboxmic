@@ -25,6 +25,7 @@ def _make_panel_config(tmp_path: Path) -> AppConfig:
         storage=StorageConfig(
             recordings_dir=tmp_path / "rec",
             db_path=tmp_path / "test.db",
+            updates_dir=tmp_path / "updates",
             flush_interval_seconds=0.1,
             time_separator="-",
         ),
@@ -145,6 +146,86 @@ def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
                     await ws.recv()
                 assert exc_info.value.rcvd is not None
                 assert exc_info.value.rcvd.code == 4001
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> None:
+    updates_dir = tmp_path / "updates"
+    updates_dir.mkdir(parents=True, exist_ok=True)
+    (updates_dir / "blackboxmic.apk").write_bytes(b"fake-apk-bytes")
+    (updates_dir / "latest.json").write_text(
+        json.dumps({"version_code": 2, "version_name": "0.1.0-beta.5", "apk_url": "/api/update/apk"}),
+        encoding="utf-8",
+    )
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=cfg.auth,
+        panel=cfg.panel,
+    )
+
+    async def _run() -> None:
+        from blackboxmic.config import AuthConfig
+
+        server = BlackboxServer(
+            AppConfig(
+                server=cfg.server,
+                storage=cfg.storage,
+                auth=AuthConfig(devices={"dev1": "tok1"}),
+                panel=cfg.panel,
+            )
+        )
+        port = await server.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as http:
+                # Update endpoints are public for the app
+                async with http.get(f"{base}/api/update/latest") as r:
+                    assert r.status == 200
+                    assert (await r.json())["version_code"] == 2
+                async with http.get(f"{base}/api/update/apk") as r:
+                    assert r.status == 200
+                    assert await r.read() == b"fake-apk-bytes"
+
+                # Login to panel
+                async with http.post(f"{base}/login", data={"username": "admin", "password": "pw"}) as r:
+                    assert r.status == 200
+
+                # Start live WS session and test pause/resume/force-stop from panel
+                async with connect(f"ws://127.0.0.1:{port}/ws") as ws:
+                    await ws.send(json.dumps({"type": "start", "device_id": "dev1", "token": "tok1"}))
+                    started = json.loads(await ws.recv())
+                    assert started["type"] == "started"
+                    rec_rel = Path(started["path"]).relative_to(cfg.storage.recordings_dir).as_posix()
+
+                    await ws.send(OPUS_20MS_SILENCE)
+
+                    async with http.post(f"{base}/panel/sessions/dev1/pause") as r:
+                        assert r.status == 200
+                    ctrl1 = json.loads(await ws.recv())
+                    assert ctrl1 == {"type": "control", "action": "pause"}
+
+                    async with http.post(f"{base}/panel/sessions/dev1/resume") as r:
+                        assert r.status == 200
+                    ctrl2 = json.loads(await ws.recv())
+                    assert ctrl2 == {"type": "control", "action": "resume"}
+
+                    async with http.post(f"{base}/panel/sessions/dev1/force-stop") as r:
+                        assert r.status == 200
+                    ctrl3 = json.loads(await ws.recv())
+                    assert ctrl3 == {"type": "control", "action": "force_stop"}
+
+                # Listen to recorded file via panel endpoint
+                async with http.get(f"{base}/panel/recordings/{rec_rel}") as r:
+                    assert r.status == 200
+                    assert r.headers["Content-Type"] == "audio/ogg"
+                    data = await r.read()
+                    assert data.startswith(b"OggS")
         finally:
             await server.stop()
 
