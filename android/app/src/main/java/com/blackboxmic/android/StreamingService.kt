@@ -301,6 +301,8 @@ class StreamingService : Service() {
                         .put("type", "start")
                         .put("device_id", deviceId)
                         .put("token", token)
+                        .put("compat_key", ProtocolCompat.COMPAT_KEY)
+                        .put("client_version", BuildConfig.VERSION_NAME)
                         .put("channels", CHANNELS)
                         .put("sample_rate", SAMPLE_RATE)
                         .put("started_at", OffsetDateTime.now().toString())
@@ -321,7 +323,25 @@ class StreamingService : Service() {
                                     webSocket.send(resp.toString())
                                 }
                             }
+                            "error" -> {
+                                val msg = json.optString("message", "Server rejected connection")
+                                updateNotification(msg)
+                                Prefs.setWasStreaming(this@StreamingService, false)
+                                stopStreaming()
+                                stopSelf()
+                            }
                             "started" -> {
+                                val serverCompat = json.optString("compat_key", "")
+                                if (serverCompat != ProtocolCompat.COMPAT_KEY) {
+                                    val serverVer = json.optString("server_version", "unknown")
+                                    updateNotification(
+                                        "Version mismatch: app=${BuildConfig.VERSION_NAME} (${ProtocolCompat.COMPAT_KEY}), server=$serverVer ($serverCompat)"
+                                    )
+                                    Prefs.setWasStreaming(this@StreamingService, false)
+                                    stopStreaming()
+                                    stopSelf()
+                                    return
+                                }
                                 wsConnected.set(true)
                                 backoffMs = 1000L
                                 updateNotification("Streaming -> ${json.optString("path")}")

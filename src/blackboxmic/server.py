@@ -18,10 +18,12 @@ from typing import Any
 
 from aiohttp import WSMsgType, web
 
+from blackboxmic import __version__
 from blackboxmic.config import AppConfig, load_config
 from blackboxmic.db import Database, DeviceRecord, verify_ecdsa_signature
 from blackboxmic.ogg_opus import OggOpusWriter
 from blackboxmic.storage import open_recording_file, sanitize_device_id
+from blackboxmic.version_compat import COMPAT_KEY
 from blackboxmic.web_panel import WebPanel
 
 logger = logging.getLogger("blackboxmic.server")
@@ -177,6 +179,27 @@ class BlackboxServer:
                 await ws.close(code=1008, message=b"First message must have type='start'")
                 return ws
 
+            client_compat = str(payload.get("compat_key", "")).strip()
+            if client_compat != COMPAT_KEY:
+                client_ver = str(payload.get("client_version", "unknown"))
+                err_msg = (
+                    f"Version mismatch: server requires {COMPAT_KEY}, "
+                    f"client ({client_ver}) sent {client_compat or 'none'}."
+                )
+                logger.warning("Rejected %s: %s", peer, err_msg)
+                await ws.send_str(
+                    json.dumps(
+                        {
+                            "type": "error",
+                            "code": "version_mismatch",
+                            "message": err_msg,
+                            "compat_key": COMPAT_KEY,
+                        }
+                    )
+                )
+                await ws.close(code=4002, message=b"Version mismatch")
+                return ws
+
             raw_device_id = str(payload.get("device_id", ""))
             try:
                 device_id = sanitize_device_id(raw_device_id)
@@ -249,6 +272,8 @@ class BlackboxServer:
                         "type": "started",
                         "path": str(recording_path),
                         "flush_interval_seconds": self.config.storage.flush_interval_seconds,
+                        "compat_key": COMPAT_KEY,
+                        "server_version": __version__,
                     }
                 )
             )

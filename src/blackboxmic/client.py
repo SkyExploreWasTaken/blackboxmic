@@ -14,6 +14,9 @@ from typing import Iterator
 
 from websockets.asyncio.client import connect
 
+from blackboxmic import __version__
+from blackboxmic.version_compat import COMPAT_KEY
+
 logger = logging.getLogger("blackboxmic.client")
 
 
@@ -107,6 +110,8 @@ async def stream_audio(
                         "type": "start",
                         "device_id": device_id,
                         "token": token,
+                        "compat_key": COMPAT_KEY,
+                        "client_version": __version__,
                         "channels": 1,
                         "sample_rate": 48000,
                         "started_at": datetime.now().astimezone().isoformat(),

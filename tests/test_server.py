@@ -13,6 +13,7 @@ from websockets.exceptions import ConnectionClosed
 
 from blackboxmic.config import AppConfig, AuthConfig, ServerConfig, StorageConfig
 from blackboxmic.server import BlackboxServer
+from blackboxmic.version_compat import COMPAT_KEY
 
 OPUS_20MS_SILENCE = b"\xf8\xff\xfe"
 
@@ -42,6 +43,7 @@ def test_server_rejects_unauthorized(tmp_path: Path) -> None:
                             "type": "start",
                             "device_id": "galaxy-s22",
                             "token": "wrong-token",
+                            "compat_key": COMPAT_KEY,
                         }
                     )
                 )
@@ -69,6 +71,7 @@ def test_server_streams_and_handles_abrupt_disconnect(tmp_path: Path) -> None:
                             "type": "start",
                             "device_id": "galaxy-s22",
                             "token": "secret-token",
+                            "compat_key": COMPAT_KEY,
                             "channels": 1,
                             "sample_rate": 48000,
                             "started_at": started_at.isoformat(),
@@ -129,6 +132,7 @@ def test_server_rotates_recording_losslessly(tmp_path: Path) -> None:
                             "type": "start",
                             "device_id": "galaxy-s22",
                             "token": "secret-token",
+                            "compat_key": COMPAT_KEY,
                         }
                     )
                 )
@@ -152,3 +156,34 @@ def test_server_rotates_recording_losslessly(tmp_path: Path) -> None:
             ["ffmpeg", "-v", "error", "-i", str(f), "-f", "null", "-"],
             check=True,
         )
+
+
+def test_server_rejects_version_mismatch_with_description(tmp_path: Path) -> None:
+    async def _run() -> None:
+        server = BlackboxServer(_make_config(tmp_path))
+        port = await server.start()
+        try:
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "start",
+                            "device_id": "galaxy-s22",
+                            "token": "secret-token",
+                            "compat_key": "bbm-proto-old",
+                            "client_version": "0.1.0-beta.1",
+                        }
+                    )
+                )
+                err = json.loads(await ws.recv())
+                assert err["type"] == "error"
+                assert err["code"] == "version_mismatch"
+                assert COMPAT_KEY in err["message"]
+                with pytest.raises(ConnectionClosed) as exc_info:
+                    await ws.recv()
+                assert exc_info.value.rcvd is not None
+                assert exc_info.value.rcvd.code == 4002
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())

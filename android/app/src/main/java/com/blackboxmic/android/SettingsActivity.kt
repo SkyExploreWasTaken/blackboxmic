@@ -221,6 +221,7 @@ class SettingsActivity : AppCompatActivity() {
                 val bodyJson = JSONObject()
                     .put("code", code.trim().uppercase())
                     .put("public_key", pubKey)
+                    .put("compat_key", ProtocolCompat.COMPAT_KEY)
                     .put("model", Build.MODEL)
                     .put("os_version", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
 
@@ -236,6 +237,10 @@ class SettingsActivity : AppCompatActivity() {
                         error("HTTP ${resp.code}: $text")
                     }
                     val resJson = JSONObject(text)
+                    val serverCompat = resJson.optString("compat_key", "")
+                    if (serverCompat != ProtocolCompat.COMPAT_KEY) {
+                        error("Version mismatch: app=${ProtocolCompat.COMPAT_KEY}, server=$serverCompat")
+                    }
                     resJson.getString("device_id") to resJson.getString("api_key")
                 }
             }

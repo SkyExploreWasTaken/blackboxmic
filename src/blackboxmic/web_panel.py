@@ -20,6 +20,7 @@ import qrcode.image.svg
 from blackboxmic.config import AppConfig
 from blackboxmic.db import Database, hash_password, verify_password_hash
 from blackboxmic.storage import sanitize_device_id
+from blackboxmic.version_compat import COMPAT_KEY
 
 if TYPE_CHECKING:
     from blackboxmic.server import BlackboxServer
@@ -785,6 +786,15 @@ class WebPanel:
         model = str(data.get("model", "Unknown")).strip()
         os_version = str(data.get("os_version", "Android")).strip()
         custom_name = data.get("custom_name")
+        client_compat = str(data.get("compat_key", "")).strip()
+
+        if client_compat != COMPAT_KEY:
+            return web.json_response(
+                {
+                    "error": f"Version mismatch: server requires {COMPAT_KEY}, client sent {client_compat or 'none'}."
+                },
+                status=409,
+            )
 
         if not code or not public_key:
             return web.json_response({"error": "code and public_key are required"}, status=400)
@@ -803,7 +813,7 @@ class WebPanel:
             return web.json_response({"error": str(exc)}, status=400)
 
         return web.json_response(
-            {"device_id": device_id, "api_key": api_key},
+            {"device_id": device_id, "api_key": api_key, "compat_key": COMPAT_KEY},
             status=201,
         )
 

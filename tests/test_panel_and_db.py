@@ -15,6 +15,7 @@ from websockets.exceptions import ConnectionClosed
 
 from blackboxmic.config import AppConfig, PanelConfig, ServerConfig, StorageConfig
 from blackboxmic.server import BlackboxServer
+from blackboxmic.version_compat import COMPAT_KEY
 
 OPUS_20MS_SILENCE = b"\xf8\xff\xfe"
 
@@ -59,6 +60,7 @@ def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
                     json={
                         "code": pair.code,
                         "public_key": pub_b64,
+                        "compat_key": COMPAT_KEY,
                         "model": "SM-S901B",
                         "os_version": "Android 15",
                     },
@@ -71,7 +73,7 @@ def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
                 # Pairing code cannot be reused
                 async with http.post(
                     f"{base}/api/pair",
-                    json={"code": pair.code, "public_key": pub_b64},
+                    json={"code": pair.code, "public_key": pub_b64, "compat_key": COMPAT_KEY},
                 ) as resp:
                     assert resp.status == 403
 
@@ -108,6 +110,7 @@ def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
                             "type": "start",
                             "device_id": device_id,
                             "token": api_key,
+                            "compat_key": COMPAT_KEY,
                         }
                     )
                 )
@@ -130,7 +133,14 @@ def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
             # Connect with invalid ECDSA signature -> rejected
             async with connect(f"ws://127.0.0.1:{port}/ws") as ws:
                 await ws.send(
-                    json.dumps({"type": "start", "device_id": device_id, "token": api_key})
+                    json.dumps(
+                        {
+                            "type": "start",
+                            "device_id": device_id,
+                            "token": api_key,
+                            "compat_key": COMPAT_KEY,
+                        }
+                    )
                 )
                 chal = json.loads(await ws.recv())
                 assert chal["type"] == "challenge"
@@ -198,7 +208,16 @@ def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> N
 
                 # Start live WS session and test pause/resume/force-stop from panel
                 async with connect(f"ws://127.0.0.1:{port}/ws") as ws:
-                    await ws.send(json.dumps({"type": "start", "device_id": "dev1", "token": "tok1"}))
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "type": "start",
+                                "device_id": "dev1",
+                                "token": "tok1",
+                                "compat_key": COMPAT_KEY,
+                            }
+                        )
+                    )
                     started = json.loads(await ws.recv())
                     assert started["type"] == "started"
                     rec_rel = Path(started["path"]).relative_to(cfg.storage.recordings_dir).as_posix()
