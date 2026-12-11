@@ -25,6 +25,27 @@ def hash_api_key(api_key: str) -> str:
     return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
 
 
+def hash_password(password: str) -> str:
+    """Hash an admin password with PBKDF2-HMAC-SHA256 and a random 16-byte salt."""
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 200_000)
+    return f"pbkdf2_sha256$200000${salt}${dk.hex()}"
+
+
+def verify_password_hash(password: str, stored: str) -> bool:
+    """Verify a password against a stored PBKDF2-HMAC-SHA256 hash."""
+    try:
+        scheme, iter_str, salt, expected_hex = stored.split("$", 3)
+        if scheme != "pbkdf2_sha256":
+            return False
+        dk = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), salt.encode("utf-8"), int(iter_str)
+        )
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except ValueError:
+        return False
+
+
 def verify_ecdsa_signature(
     public_key_b64: str,
     nonce_hex: str,
@@ -105,6 +126,23 @@ class Database:
                     code TEXT PRIMARY KEY,
                     expires_at TEXT NOT NULL,
                     used INTEGER NOT NULL DEFAULT 0
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS recordings_meta (
+                    rel_path TEXT PRIMARY KEY,
+                    description TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
                 )
                 """
             )
@@ -243,6 +281,55 @@ class Database:
             self._conn.execute(
                 "UPDATE devices SET last_seen_at = ? WHERE device_id = ?",
                 (now_iso, device_id),
+            )
+
+    def get_recording_descriptions(self, rel_paths: list[str]) -> dict[str, str]:
+        if not rel_paths:
+            return {}
+        placeholders = ",".join("?" for _ in rel_paths)
+        rows = self._conn.execute(
+            f"SELECT rel_path, description FROM recordings_meta WHERE rel_path IN ({placeholders})",
+            rel_paths,
+        ).fetchall()
+        return {row["rel_path"]: row["description"] for row in rows}
+
+    def set_recording_description(self, rel_path: str, description: str) -> None:
+        cleaned = description.strip()[:256]
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO recordings_meta (rel_path, description, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(rel_path) DO UPDATE SET
+                    description = excluded.description,
+                    updated_at = excluded.updated_at
+                """,
+                (rel_path, cleaned, now_iso),
+            )
+
+    def delete_recording_meta(self, rel_path: str) -> None:
+        with self._conn:
+            self._conn.execute(
+                "DELETE FROM recordings_meta WHERE rel_path = ?",
+                (rel_path,),
+            )
+
+    def get_setting(self, key: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT value FROM settings WHERE key = ?",
+            (key,),
+        ).fetchone()
+        return str(row["value"]) if row else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO settings (key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, value),
             )
 
     @staticmethod

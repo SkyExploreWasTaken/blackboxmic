@@ -17,12 +17,14 @@ import qrcode
 import qrcode.image.svg
 
 from blackboxmic.config import AppConfig
-from blackboxmic.db import Database
+from blackboxmic.db import Database, hash_password, verify_password_hash
+from blackboxmic.storage import sanitize_device_id
 
 if TYPE_CHECKING:
     from blackboxmic.server import BlackboxServer
 
 _COOKIE_NAME = "blackboxmic_session"
+_DEVICE_COOKIE_NAME = "blackboxmic_device_session"
 _SESSION_TTL_SECONDS = 86400 * 7
 
 
@@ -218,6 +220,16 @@ class WebPanel:
         app.router.add_post("/panel/sessions/{device_id}/resume", self.handle_session_resume)
         app.router.add_post("/panel/sessions/{device_id}/force-stop", self.handle_session_force_stop)
         app.router.add_get("/panel/recordings/{rel_path:.+}", self.handle_get_recording)
+        app.router.add_post("/panel/recordings/describe", self.handle_panel_describe_recording)
+        app.router.add_post("/panel/recordings/delete", self.handle_panel_delete_recording)
+        app.router.add_post("/panel/password", self.handle_panel_change_password)
+        app.router.add_get("/device", self.handle_device_portal)
+        app.router.add_get("/device/login", self.handle_device_login_page)
+        app.router.add_post("/device/login", self.handle_device_login_post)
+        app.router.add_post("/device/logout", self.handle_device_logout)
+        app.router.add_get("/device/recordings/{rel_path:.+}", self.handle_device_get_recording)
+        app.router.add_post("/device/recordings/describe", self.handle_device_describe_recording)
+        app.router.add_post("/device/recordings/delete", self.handle_device_delete_recording)
         app.router.add_post("/api/pair", self.handle_api_pair)
         app.router.add_post("/api/device/rename", self.handle_api_device_rename)
         app.router.add_get("/api/update/latest", self.handle_api_update_latest)
@@ -228,6 +240,22 @@ class WebPanel:
             request.cookies.get(_COOKIE_NAME),
             self.config.panel.session_secret,
         )
+
+    def _current_device(self, request: web.Request) -> str | None:
+        val = _verify_session(
+            request.cookies.get(_DEVICE_COOKIE_NAME),
+            self.config.panel.session_secret,
+        )
+        if not val or not val.startswith("dev|"):
+            return None
+        return val[4:]
+
+    def _verify_admin_password(self, password: str) -> bool:
+        stored_hash = self.db.get_setting("admin_password_hash")
+        if stored_hash:
+            return verify_password_hash(password, stored_hash)
+        expected_pw = self.config.panel.admin_password
+        return bool(expected_pw) and hmac.compare_digest(password, expected_pw)
 
     async def handle_login_page(self, request: web.Request) -> web.Response:
         if not self.config.panel.enabled:
@@ -253,6 +281,9 @@ class WebPanel:
             </div>
             <button class="btn" type="submit" style="width:100%">Sign In</button>
           </form>
+          <p class="muted" style="margin-top:14px;text-align:center">
+            Device owner? <a href="/device/login" style="color:var(--accent)">Sign in to Device Portal</a>
+          </p>
         </div>
         """
         return web.Response(text=_base_html("BlackboxMic - Sign In", body), content_type="text/html")
@@ -263,11 +294,9 @@ class WebPanel:
         form = await request.post()
         user = str(form.get("username", ""))
         pw = str(form.get("password", ""))
-        expected_pw = self.config.panel.admin_password
         if (
-            expected_pw
-            and hmac.compare_digest(user, self.config.panel.admin_username)
-            and hmac.compare_digest(pw, expected_pw)
+            hmac.compare_digest(user, self.config.panel.admin_username)
+            and self._verify_admin_password(pw)
         ):
             resp = web.HTTPFound("/")
             resp.set_cookie(
@@ -430,28 +459,57 @@ class WebPanel:
             else '<p class="muted">No enrolled devices yet. Click "Pair New Device" to add one.</p>'
         )
 
-        # Recent Recordings section with inline <audio> player
+        # Recent Recordings section with inline <audio> player, description, and delete
         rec_items = self._recent_recordings(limit=20)
+        descriptions = self.db.get_recording_descriptions([rel for rel, _ in rec_items])
         rec_rows = []
         for rel, size in rec_items:
             url_path = "/panel/recordings/" + quote(rel, safe="/")
+            desc = descriptions.get(rel, "")
             rec_rows.append(
                 f"""
                 <tr>
                   <td class="mono">{html.escape(rel)}</td>
                   <td class="mono">{max(1, size // 1024)} KB</td>
+                  <td>
+                    <form method="post" action="/panel/recordings/describe" class="row">
+                      <input type="hidden" name="rel_path" value="{html.escape(rel)}">
+                      <input type="text" name="description" value="{html.escape(desc)}" placeholder="Add description..." style="width:160px">
+                      <button class="btn btn-secondary btn-sm" type="submit">Save</button>
+                    </form>
+                  </td>
                   <td><audio controls preload="none" src="{html.escape(url_path)}"></audio></td>
-                  <td><a class="btn btn-secondary btn-sm" href="{html.escape(url_path)}" download>Download</a></td>
+                  <td>
+                    <div class="row">
+                      <a class="btn btn-secondary btn-sm" href="{html.escape(url_path)}" download>Download</a>
+                      <form method="post" action="/panel/recordings/delete">
+                        <input type="hidden" name="rel_path" value="{html.escape(rel)}">
+                        <button class="btn btn-danger btn-sm" type="submit">Delete</button>
+                      </form>
+                    </div>
+                  </td>
                 </tr>
                 """
             )
         rec_html = (
-            "<table><thead><tr><th>Recording Path</th><th>Size</th><th>Listen</th><th>File</th></tr></thead><tbody>"
+            "<table><thead><tr><th>Recording Path</th><th>Size</th><th>Description</th><th>Listen</th><th>Actions</th></tr></thead><tbody>"
             + "".join(rec_rows)
             + "</tbody></table>"
             if rec_rows
             else '<p class="muted">No recordings yet.</p>'
         )
+
+        pw_card = """
+        <div class="card">
+          <h2>Admin Password</h2>
+          <form method="post" action="/panel/password" class="row">
+            <input type="password" name="old_password" placeholder="Current password" required>
+            <input type="password" name="new_password" placeholder="New password (min 8 chars)" required minlength="8">
+            <input type="password" name="confirm_password" placeholder="Confirm new password" required minlength="8">
+            <button class="btn btn-secondary" type="submit">Change Password</button>
+          </form>
+        </div>
+        """
 
         body = f"""
         <header>
@@ -484,15 +542,21 @@ class WebPanel:
           <h2>Recent Recordings</h2>
           {rec_html}
         </div>
+        {pw_card}
         {auto_refresh_script}
         """
         return web.Response(text=_base_html("BlackboxMic Panel", body), content_type="text/html")
 
-    def _recent_recordings(self, limit: int = 20) -> list[tuple[str, int]]:
+    def _recent_recordings(
+        self,
+        limit: int = 20,
+        device_id: str | None = None,
+    ) -> list[tuple[str, int]]:
         root = self.config.storage.recordings_dir
-        if not root.exists():
+        search_root = root / sanitize_device_id(device_id) if device_id else root
+        if not search_root.exists():
             return []
-        files = [p for p in root.rglob("*.opus") if p.is_file()]
+        files = [p for p in search_root.rglob("*.opus") if p.is_file()]
         files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         result: list[tuple[str, int]] = []
         for p in files[:limit]:
@@ -581,15 +645,227 @@ class WebPanel:
             await self.server.control_session(request.match_info["device_id"], "force_stop")
         raise web.HTTPFound("/")
 
+    def _resolve_recording(self, rel_path: str, device_id: str | None = None) -> Path | None:
+        root = self.config.storage.recordings_dir.resolve()
+        scope_root = (root / sanitize_device_id(device_id)).resolve() if device_id else root
+        target = (root / rel_path).resolve()
+        if not target.is_relative_to(scope_root) or not target.is_file():
+            return None
+        return target
+
     async def handle_get_recording(self, request: web.Request) -> web.StreamResponse:
         if self._current_user(request) is None:
             raise web.HTTPUnauthorized()
-        rel_path = request.match_info["rel_path"]
-        root = self.config.storage.recordings_dir.resolve()
-        target = (root / rel_path).resolve()
-        if not target.is_relative_to(root) or not target.is_file():
+        target = self._resolve_recording(request.match_info["rel_path"])
+        if target is None:
             raise web.HTTPNotFound()
         return web.FileResponse(target, headers={"Content-Type": "audio/ogg"})
+
+    async def handle_panel_describe_recording(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        form = await request.post()
+        rel_path = str(form.get("rel_path", ""))
+        description = str(form.get("description", ""))
+        if self._resolve_recording(rel_path) is not None:
+            self.db.set_recording_description(rel_path, description)
+        raise web.HTTPFound("/")
+
+    async def handle_panel_delete_recording(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        form = await request.post()
+        rel_path = str(form.get("rel_path", ""))
+        target = self._resolve_recording(rel_path)
+        if target is not None:
+            target.unlink(missing_ok=True)
+            self.db.delete_recording_meta(rel_path)
+        raise web.HTTPFound("/")
+
+    async def handle_panel_change_password(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        form = await request.post()
+        old_pw = str(form.get("old_password", ""))
+        new_pw = str(form.get("new_password", ""))
+        confirm_pw = str(form.get("confirm_password", ""))
+
+        if not self._verify_admin_password(old_pw):
+            return await self.handle_dashboard(
+                request,
+                banner_msg='<span style="color:var(--danger)">Current password is incorrect.</span>',
+            )
+        if len(new_pw) < 8 or new_pw != confirm_pw:
+            return await self.handle_dashboard(
+                request,
+                banner_msg='<span style="color:var(--danger)">New passwords must match and be at least 8 characters.</span>',
+            )
+        self.db.set_setting("admin_password_hash", hash_password(new_pw))
+        return await self.handle_dashboard(request, banner_msg="Admin password updated.")
+
+    async def handle_device_login_page(self, request: web.Request) -> web.Response:
+        if not self.config.panel.enabled:
+            raise web.HTTPNotFound()
+        err = request.query.get("err", "")
+        err_html = f'<p style="color:var(--danger)">{html.escape(err)}</p>' if err else ""
+        body = f"""
+        <header>
+          <h1>BlackboxMic Device Portal</h1>
+          <button class="btn btn-secondary btn-sm" type="button" onclick="toggleTheme()">Theme</button>
+        </header>
+        <div class="card" style="max-width:440px;margin:40px auto">
+          <h2>Sign In With Device Credentials</h2>
+          {err_html}
+          <form method="post" action="/device/login">
+            <div style="margin-bottom:12px">
+              <label class="muted">Device ID</label><br>
+              <input type="text" name="device_id" required style="width:100%">
+            </div>
+            <div style="margin-bottom:16px">
+              <label class="muted">API Key / Token</label><br>
+              <input type="password" name="api_key" required style="width:100%">
+            </div>
+            <button class="btn" type="submit" style="width:100%">View My Recordings</button>
+          </form>
+          <p class="muted" style="margin-top:14px;text-align:center">
+            Admin? <a href="/login" style="color:var(--accent)">Admin Sign In</a>
+          </p>
+        </div>
+        """
+        return web.Response(text=_base_html("BlackboxMic - Device Portal", body), content_type="text/html")
+
+    async def handle_device_login_post(self, request: web.Request) -> web.Response:
+        if not self.config.panel.enabled:
+            raise web.HTTPNotFound()
+        form = await request.post()
+        raw_device_id = str(form.get("device_id", ""))
+        api_key = str(form.get("api_key", ""))
+        try:
+            device_id = sanitize_device_id(raw_device_id)
+        except ValueError:
+            raise web.HTTPFound("/device/login?err=Invalid+device+ID")
+
+        static_tok = self.config.auth.devices.get(device_id)
+        ok = self.db.verify_device_key(device_id, api_key) is not None or (
+            bool(static_tok) and bool(api_key) and hmac.compare_digest(static_tok, api_key)
+        )
+        if not ok:
+            raise web.HTTPFound("/device/login?err=Invalid+device+credentials")
+
+        resp = web.HTTPFound("/device")
+        resp.set_cookie(
+            _DEVICE_COOKIE_NAME,
+            _sign_session(f"dev|{device_id}", self.config.panel.session_secret),
+            httponly=True,
+            samesite="Lax",
+            max_age=_SESSION_TTL_SECONDS,
+        )
+        raise resp
+
+    async def handle_device_logout(self, request: web.Request) -> web.Response:
+        resp = web.HTTPFound("/device/login")
+        resp.del_cookie(_DEVICE_COOKIE_NAME)
+        raise resp
+
+    async def handle_device_portal(self, request: web.Request) -> web.Response:
+        device_id = self._current_device(request)
+        if device_id is None:
+            raise web.HTTPFound("/device/login")
+
+        dev_obj = self.db.get_device(device_id)
+        label = dev_obj.custom_name if dev_obj else device_id
+        rec_items = self._recent_recordings(limit=50, device_id=device_id)
+        descriptions = self.db.get_recording_descriptions([rel for rel, _ in rec_items])
+
+        rec_rows = []
+        for rel, size in rec_items:
+            url_path = "/device/recordings/" + quote(rel, safe="/")
+            desc = descriptions.get(rel, "")
+            rec_rows.append(
+                f"""
+                <tr>
+                  <td class="mono">{html.escape(rel)}</td>
+                  <td class="mono">{max(1, size // 1024)} KB</td>
+                  <td>
+                    <form method="post" action="/device/recordings/describe" class="row">
+                      <input type="hidden" name="rel_path" value="{html.escape(rel)}">
+                      <input type="text" name="description" value="{html.escape(desc)}" placeholder="Add description..." style="width:160px">
+                      <button class="btn btn-secondary btn-sm" type="submit">Save</button>
+                    </form>
+                  </td>
+                  <td><audio controls preload="none" src="{html.escape(url_path)}"></audio></td>
+                  <td>
+                    <div class="row">
+                      <a class="btn btn-secondary btn-sm" href="{html.escape(url_path)}" download>Download</a>
+                      <form method="post" action="/device/recordings/delete">
+                        <input type="hidden" name="rel_path" value="{html.escape(rel)}">
+                        <button class="btn btn-danger btn-sm" type="submit">Delete</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+                """
+            )
+        rec_html = (
+            "<table><thead><tr><th>Recording Path</th><th>Size</th><th>Description</th><th>Listen</th><th>Actions</th></tr></thead><tbody>"
+            + "".join(rec_rows)
+            + "</tbody></table>"
+            if rec_rows
+            else '<p class="muted">No recordings for this device yet.</p>'
+        )
+
+        body = f"""
+        <header>
+          <div>
+            <h1>{html.escape(label)}</h1>
+            <div class="muted mono">Device ID: {html.escape(device_id)}</div>
+          </div>
+          <div class="row">
+            <a class="btn btn-secondary" href="/device">Refresh</a>
+            <button class="btn btn-secondary" type="button" onclick="toggleTheme()">Theme</button>
+            <form method="post" action="/device/logout">
+              <button class="btn btn-secondary" type="submit">Logout</button>
+            </form>
+          </div>
+        </header>
+        <div class="card">
+          <h2>My Recordings</h2>
+          {rec_html}
+        </div>
+        """
+        return web.Response(text=_base_html("BlackboxMic - My Recordings", body), content_type="text/html")
+
+    async def handle_device_get_recording(self, request: web.Request) -> web.StreamResponse:
+        device_id = self._current_device(request)
+        if device_id is None:
+            raise web.HTTPUnauthorized()
+        target = self._resolve_recording(request.match_info["rel_path"], device_id=device_id)
+        if target is None:
+            raise web.HTTPNotFound()
+        return web.FileResponse(target, headers={"Content-Type": "audio/ogg"})
+
+    async def handle_device_describe_recording(self, request: web.Request) -> web.Response:
+        device_id = self._current_device(request)
+        if device_id is None:
+            raise web.HTTPFound("/device/login")
+        form = await request.post()
+        rel_path = str(form.get("rel_path", ""))
+        description = str(form.get("description", ""))
+        if self._resolve_recording(rel_path, device_id=device_id) is not None:
+            self.db.set_recording_description(rel_path, description)
+        raise web.HTTPFound("/device")
+
+    async def handle_device_delete_recording(self, request: web.Request) -> web.Response:
+        device_id = self._current_device(request)
+        if device_id is None:
+            raise web.HTTPFound("/device/login")
+        form = await request.post()
+        rel_path = str(form.get("rel_path", ""))
+        target = self._resolve_recording(rel_path, device_id=device_id)
+        if target is not None:
+            target.unlink(missing_ok=True)
+            self.db.delete_recording_meta(rel_path)
+        raise web.HTTPFound("/device")
 
     async def handle_api_pair(self, request: web.Request) -> web.Response:
         try:

@@ -226,6 +226,94 @@ def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> N
                     assert r.headers["Content-Type"] == "audio/ogg"
                     data = await r.read()
                     assert data.startswith(b"OggS")
+
+                # Describe and delete recording
+                async with http.post(
+                    f"{base}/panel/recordings/describe",
+                    data={"rel_path": rec_rel, "description": "Test memo"},
+                ) as r:
+                    assert r.status == 200
+                    assert "Test memo" in await r.text()
+
+                async with http.post(
+                    f"{base}/panel/recordings/delete",
+                    data={"rel_path": rec_rel},
+                ) as r:
+                    assert r.status == 200
+                    assert not (cfg.storage.recordings_dir / rec_rel).exists()
+
+                # Admin password change (wrong old password rejected, valid old password succeeds)
+                async with http.post(
+                    f"{base}/panel/password",
+                    data={
+                        "old_password": "wrong",
+                        "new_password": "new-strong-password",
+                        "confirm_password": "new-strong-password",
+                    },
+                ) as r:
+                    assert "Current password is incorrect" in await r.text()
+
+                async with http.post(
+                    f"{base}/panel/password",
+                    data={
+                        "old_password": "pw",
+                        "new_password": "new-strong-password",
+                        "confirm_password": "new-strong-password",
+                    },
+                ) as r:
+                    assert "Admin password updated" in await r.text()
+
+                await http.post(f"{base}/logout")
+                async with http.post(
+                    f"{base}/login",
+                    data={"username": "admin", "password": "new-strong-password"},
+                ) as r:
+                    assert r.status == 200
+                    assert "Enrolled Devices" in await r.text()
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_device_portal_isolation(tmp_path: Path) -> None:
+    from blackboxmic.config import AuthConfig
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev-a": "tok-a", "dev-b": "tok-b"}),
+        panel=cfg.panel,
+    )
+    file_a = cfg.storage.recordings_dir / "dev-a" / "2026" / "12" / "11" / "12-00.opus"
+    file_b = cfg.storage.recordings_dir / "dev-b" / "2026" / "12" / "11" / "12-01.opus"
+    file_a.parent.mkdir(parents=True, exist_ok=True)
+    file_b.parent.mkdir(parents=True, exist_ok=True)
+    file_a.write_bytes(b"OggS-A")
+    file_b.write_bytes(b"OggS-B")
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        port = await server.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as http:
+                async with http.post(
+                    f"{base}/device/login",
+                    data={"device_id": "dev-a", "api_key": "tok-a"},
+                ) as r:
+                    assert r.status == 200
+                    html_text = await r.text()
+                    assert "dev-a/2026/12/11/12-00.opus" in html_text
+                    assert "dev-b/2026/12/11/12-01.opus" not in html_text
+
+                async with http.get(f"{base}/device/recordings/dev-a/2026/12/11/12-00.opus") as r:
+                    assert r.status == 200
+                    assert await r.read() == b"OggS-A"
+
+                async with http.get(f"{base}/device/recordings/dev-b/2026/12/11/12-01.opus") as r:
+                    assert r.status == 404
         finally:
             await server.stop()
 
