@@ -303,6 +303,7 @@ class StreamingService : Service() {
                         .put("token", token)
                         .put("compat_key", ProtocolCompat.COMPAT_KEY)
                         .put("client_version", BuildConfig.VERSION_NAME)
+                        .put("language", Prefs.getLanguage(this@StreamingService))
                         .put("channels", CHANNELS)
                         .put("sample_rate", SAMPLE_RATE)
                         .put("started_at", OffsetDateTime.now().toString())

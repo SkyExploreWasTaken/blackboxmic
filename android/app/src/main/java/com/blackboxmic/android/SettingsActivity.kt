@@ -3,6 +3,7 @@ package com.blackboxmic.android
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val httpClient = OkHttpClient()
     private var suppressMicSwitchListener = false
+    private val languageCodes = listOf("auto", "en", "fr", "es", "de", "it", "pt", "ja")
+    private val languageLabels = listOf(
+        "Auto-detect", "English (en)", "French (fr)", "Spanish (es)",
+        "German (de)", "Italian (it)", "Portuguese (pt)", "Japanese (ja)"
+    )
 
     private val batteryLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -55,6 +61,14 @@ class SettingsActivity : AppCompatActivity() {
         binding.urlInput.setText(Prefs.getServerUrl(this))
         binding.deviceIdInput.setText(Prefs.getDeviceId(this))
         binding.tokenInput.setText(Prefs.getToken(this))
+
+        binding.languageSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            languageLabels
+        )
+        val curLangIdx = languageCodes.indexOf(Prefs.getLanguage(this)).coerceAtLeast(0)
+        binding.languageSpinner.setSelection(curLangIdx)
 
         when (Prefs.getOfflineLimitMb(this)) {
             200 -> binding.limit200Mb.isChecked = true
@@ -100,6 +114,10 @@ class SettingsActivity : AppCompatActivity() {
                 binding.tokenInput.text?.toString().orEmpty(),
                 limitMb
             )
+            val langIdx = binding.languageSpinner.selectedItemPosition
+            if (langIdx in languageCodes.indices) {
+                Prefs.setLanguage(this, languageCodes[langIdx])
+            }
             Toast.makeText(this, R.string.msg_saved, Toast.LENGTH_SHORT).show()
             finish()
         }

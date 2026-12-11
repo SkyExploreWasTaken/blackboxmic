@@ -23,6 +23,7 @@ from blackboxmic.config import AppConfig, load_config
 from blackboxmic.db import Database, DeviceRecord, verify_ecdsa_signature
 from blackboxmic.ogg_opus import OggOpusWriter
 from blackboxmic.storage import open_recording_file, sanitize_device_id
+from blackboxmic.transcriber import TranscriptionWorker
 from blackboxmic.version_compat import COMPAT_KEY
 from blackboxmic.web_panel import WebPanel
 
@@ -83,6 +84,11 @@ class BlackboxServer:
         self.config = config
         self.db = Database(config.storage.db_path)
         self.active_sessions: dict[str, ActiveSession] = {}
+        self.transcriber = TranscriptionWorker(
+            config.transcription,
+            config.storage.recordings_dir,
+            self.db,
+        )
         self.panel = WebPanel(config, self.db, self)
         self._runner: web.AppRunner | None = None
         self._site: web.TCPSite | None = None
@@ -128,6 +134,7 @@ class BlackboxServer:
             self.config.server.port,
         )
         await self._site.start()
+        self.transcriber.start()
         sockets = self._site._server.sockets if self._site._server else []
         bound_port = sockets[0].getsockname()[1] if sockets else self.config.server.port
         logger.info(
@@ -140,6 +147,7 @@ class BlackboxServer:
 
     async def stop(self) -> None:
         """Close the server, flush all active recordings, and close the DB."""
+        await self.transcriber.stop()
         for writer in list(self._active_writers):
             writer.close()
         self._active_writers.clear()
@@ -241,6 +249,7 @@ class BlackboxServer:
 
             channels = int(payload.get("channels", 1))
             sample_rate = int(payload.get("sample_rate", 48000))
+            language_hint = str(payload.get("language", "auto")).strip().lower() or "auto"
             started_at = _parse_started_at(payload.get("started_at"))
 
             recording_path, file_obj = open_recording_file(
@@ -301,8 +310,14 @@ class BlackboxServer:
                             max_segment_seconds > 0
                             and now - segment_started_at >= max_segment_seconds
                         ):
+                            finished_path = recording_path
                             writer.close()
                             self._active_writers.discard(writer)
+                            if finished_path is not None:
+                                rel = finished_path.relative_to(
+                                    self.config.storage.recordings_dir
+                                ).as_posix()
+                                self.transcriber.enqueue(rel, language_hint)
                             recording_path, file_obj = open_recording_file(
                                 self.config.storage.recordings_dir,
                                 device_id,
@@ -368,6 +383,12 @@ class BlackboxServer:
                 writer.close()
                 self._active_writers.discard(writer)
                 logger.info("Finalized recording %s", recording_path)
+                if recording_path is not None and recording_path.is_file():
+                    with suppress(ValueError):
+                        rel = recording_path.relative_to(
+                            self.config.storage.recordings_dir
+                        ).as_posix()
+                        self.transcriber.enqueue(rel, language_hint)
 
         return ws
 

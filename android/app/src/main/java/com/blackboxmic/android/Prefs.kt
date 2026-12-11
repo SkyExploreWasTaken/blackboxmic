@@ -15,6 +15,7 @@ object Prefs {
     private const val KEY_WAS_STREAMING = "was_streaming"
     private const val KEY_OFFLINE_LIMIT_MB = "offline_limit_mb"
     private const val KEY_HIDE_MIC_ICON = "hide_mic_icon"
+    private const val KEY_LANGUAGE = "recording_language"
 
     const val OFFLINE_LIMIT_INFINITE = -1
 
@@ -102,5 +103,12 @@ object Prefs {
 
     fun setHideMicIcon(context: Context, hide: Boolean) {
         prefs(context).edit().putBoolean(KEY_HIDE_MIC_ICON, hide).apply()
+    }
+
+    fun getLanguage(context: Context): String =
+        prefs(context).getString(KEY_LANGUAGE, "auto") ?: "auto"
+
+    fun setLanguage(context: Context, language: String) {
+        prefs(context).edit().putString(KEY_LANGUAGE, language).apply()
     }
 }

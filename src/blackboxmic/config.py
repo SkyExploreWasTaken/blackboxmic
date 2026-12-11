@@ -49,6 +49,16 @@ class PanelConfig:
 
 
 @dataclass(frozen=True)
+class TranscriptionConfig:
+    """Server-side Whisper transcription settings."""
+
+    enabled: bool = False
+    model_size: str = "large-v3-turbo"
+    device: str = "cpu"
+    compute_type: str = "int8"
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """Top-level BlackboxMic configuration."""
 
@@ -56,6 +66,7 @@ class AppConfig:
     storage: StorageConfig = field(default_factory=StorageConfig)
     auth: AuthConfig = field(default_factory=AuthConfig)
     panel: PanelConfig = field(default_factory=PanelConfig)
+    transcription: TranscriptionConfig = field(default_factory=TranscriptionConfig)
 
 
 def load_config(path: Path) -> AppConfig:
@@ -67,6 +78,7 @@ def load_config(path: Path) -> AppConfig:
     storage_raw = raw.get("storage", {})
     auth_raw = raw.get("auth", {})
     panel_raw = raw.get("panel", {})
+    trans_raw = raw.get("transcription", {})
 
     port = int(server_raw.get("port", 8765))
     if not (1 <= port <= 65535):
@@ -109,5 +121,11 @@ def load_config(path: Path) -> AppConfig:
             admin_username=str(panel_raw.get("admin_username", "admin")),
             admin_password=str(panel_raw.get("admin_password", "")),
             session_secret=session_secret,
+        ),
+        transcription=TranscriptionConfig(
+            enabled=bool(trans_raw.get("enabled", False)),
+            model_size=str(trans_raw.get("model_size", "large-v3-turbo")),
+            device=str(trans_raw.get("device", "cpu")),
+            compute_type=str(trans_raw.get("compute_type", "int8")),
         ),
     )

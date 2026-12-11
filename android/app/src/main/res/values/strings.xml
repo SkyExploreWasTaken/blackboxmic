@@ -54,4 +54,5 @@
     <string name="msg_no_recordings">No recordings yet.</string>
     <string name="msg_recordings_count">%1$d recording(s)</string>
     <string name="msg_loading_audio">Loading audio…</string>
+    <string name="label_recording_language">Recording Language (Server Transcription)</string>
 </resources>

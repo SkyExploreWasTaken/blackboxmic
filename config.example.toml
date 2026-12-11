@@ -18,6 +18,12 @@ public_ws_url = "wss://bbm.example.com"
 admin_username = "admin"
 admin_password = "change-me-admin-password"
 
+[transcription]
+enabled = true
+model_size = "large-v3-turbo"
+device = "cpu"
+compute_type = "int8"
+
 [auth]
 # Optional static fallback devices (device_id -> bearer token).
 [auth.devices]

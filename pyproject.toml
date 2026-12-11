@@ -17,6 +17,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+transcription = [
+    "faster-whisper>=1.1.0",
+]
 dev = [
     "pytest>=8.0",
 ]

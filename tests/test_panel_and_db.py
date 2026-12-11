@@ -368,3 +368,54 @@ def test_device_api_recordings_isolation(tmp_path: Path) -> None:
             await server.stop()
 
     asyncio.run(_run())
+
+
+def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, model_size="tiny"),
+    )
+
+    rec_rel = "dev1/2026/12/11/13-00.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(
+            server.transcriber,
+            "_transcribe_sync",
+            lambda _path, lang: (lang or "fr", "Bonjour ceci est un test BlackboxMic"),
+        )
+        port = await server.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            server.transcriber.enqueue(rec_rel, "auto")
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.language == "fr"
+            assert "BlackboxMic" in tr.text
+
+            async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as http:
+                await http.post(f"{base}/login", data={"username": "admin", "password": "pw"})
+                async with http.get(f"{base}/?q=Bonjour") as r:
+                    assert r.status == 200
+                    html_text = await r.text()
+                    assert rec_rel in html_text
+                async with http.get(f"{base}/?q=nonexistentwordxyz") as r:
+                    assert r.status == 200
+                    assert rec_rel not in await r.text()
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())

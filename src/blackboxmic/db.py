@@ -93,6 +93,18 @@ class PairingToken:
     expires_at: str
 
 
+@dataclass(frozen=True)
+class TranscriptRecord:
+    """Stored Whisper transcript for a recording."""
+
+    rel_path: str
+    language: str
+    text: str
+    status: str
+    error: str
+    updated_at: str
+
+
 class Database:
     """Thread-safe SQLite wrapper for BlackboxMic device management."""
 
@@ -143,6 +155,26 @@ class Database:
                 CREATE TABLE IF NOT EXISTS settings (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS transcripts (
+                    rel_path TEXT PRIMARY KEY,
+                    language TEXT NOT NULL DEFAULT '',
+                    text TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    error TEXT NOT NULL DEFAULT '',
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS transcripts_fts USING fts5(
+                    rel_path,
+                    text
                 )
                 """
             )
@@ -314,6 +346,89 @@ class Database:
                 "DELETE FROM recordings_meta WHERE rel_path = ?",
                 (rel_path,),
             )
+            self._conn.execute(
+                "DELETE FROM transcripts WHERE rel_path = ?",
+                (rel_path,),
+            )
+            self._conn.execute(
+                "DELETE FROM transcripts_fts WHERE rel_path = ?",
+                (rel_path,),
+            )
+
+    def set_transcript(
+        self,
+        rel_path: str,
+        *,
+        status: str,
+        language: str = "",
+        text: str = "",
+        error: str = "",
+    ) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO transcripts (rel_path, language, text, status, error, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(rel_path) DO UPDATE SET
+                    language = excluded.language,
+                    text = excluded.text,
+                    status = excluded.status,
+                    error = excluded.error,
+                    updated_at = excluded.updated_at
+                """,
+                (rel_path, language, text, status, error, now_iso),
+            )
+            self._conn.execute("DELETE FROM transcripts_fts WHERE rel_path = ?", (rel_path,))
+            if text:
+                self._conn.execute(
+                    "INSERT INTO transcripts_fts (rel_path, text) VALUES (?, ?)",
+                    (rel_path, text),
+                )
+
+    def get_transcripts(self, rel_paths: list[str]) -> dict[str, TranscriptRecord]:
+        if not rel_paths:
+            return {}
+        placeholders = ",".join("?" for _ in rel_paths)
+        rows = self._conn.execute(
+            f"SELECT * FROM transcripts WHERE rel_path IN ({placeholders})",
+            rel_paths,
+        ).fetchall()
+        return {
+            row["rel_path"]: TranscriptRecord(
+                rel_path=row["rel_path"],
+                language=row["language"],
+                text=row["text"],
+                status=row["status"],
+                error=row["error"],
+                updated_at=row["updated_at"],
+            )
+            for row in rows
+        }
+
+    def search_recording_paths(self, query: str) -> set[str]:
+        """Search FTS5 transcripts and recording descriptions for matching rel_paths."""
+        tokens = [t.strip().replace('"', "") for t in query.split() if t.strip()]
+        if not tokens:
+            return set()
+        fts_query = " ".join(f'"{t}"*' for t in tokens)
+        matched: set[str] = set()
+        try:
+            rows = self._conn.execute(
+                "SELECT rel_path FROM transcripts_fts WHERE transcripts_fts MATCH ?",
+                (fts_query,),
+            ).fetchall()
+            matched.update(str(r["rel_path"]) for r in rows)
+        except sqlite3.OperationalError:
+            pass
+
+        like_pat = f"%{query.strip()}%"
+        desc_rows = self._conn.execute(
+            "SELECT rel_path FROM recordings_meta WHERE description LIKE ?",
+            (like_pat,),
+        ).fetchall()
+        matched.update(str(r["rel_path"]) for r in desc_rows)
+        return matched
 
     def get_setting(self, key: str) -> str | None:
         row = self._conn.execute(
