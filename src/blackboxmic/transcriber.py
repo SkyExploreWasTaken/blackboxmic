@@ -187,7 +187,8 @@ class TranscriptionWorker:
         segments, info = model.transcribe(
             audio,
             language=language,
-            vad_filter=True,
+            vad_filter=False,
+            condition_on_previous_text=False,
         )
         text = " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
         detected_lang = getattr(info, "language", "") or (language or "")
