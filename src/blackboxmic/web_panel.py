@@ -65,12 +65,22 @@ def _qr_svg(payload: str) -> str:
     return buf.getvalue().decode("utf-8")
 
 
+_FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#1e2030"/>
+  <rect x="24" y="12" width="16" height="26" rx="8" fill="#b7bdf8"/>
+  <path d="M16 32a16 16 0 0 0 32 0" fill="none" stroke="#b7bdf8" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="32" y1="48" x2="32" y2="54" stroke="#b7bdf8" stroke-width="4.5" stroke-linecap="round"/>
+  <line x1="23" y1="54" x2="41" y2="54" stroke="#b7bdf8" stroke-width="4.5" stroke-linecap="round"/>
+</svg>"""
+
+
 def _base_html(title: str, body: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <title>{html.escape(title)}</title>
 <style>
   :root {{
@@ -220,6 +230,8 @@ class WebPanel:
         self.server = server
 
     def register_routes(self, app: web.Application) -> None:
+        app.router.add_get("/favicon.svg", self.handle_favicon)
+        app.router.add_get("/favicon.ico", self.handle_favicon)
         app.router.add_get("/login", self.handle_login_page)
         app.router.add_post("/login", self.handle_login_post)
         app.router.add_post("/logout", self.handle_logout)
@@ -237,7 +249,6 @@ class WebPanel:
         app.router.add_get("/panel/recordings/{rel_path:.+}", self.handle_get_recording)
         app.router.add_post("/panel/recordings/describe", self.handle_panel_describe_recording)
         app.router.add_post("/panel/recordings/delete", self.handle_panel_delete_recording)
-        app.router.add_post("/panel/recordings/transcribe", self.handle_panel_transcribe_recording)
         app.router.add_post("/panel/password", self.handle_panel_change_password)
         app.router.add_post("/api/pair", self.handle_api_pair)
         app.router.add_post("/api/device/rename", self.handle_api_device_rename)
@@ -280,6 +291,9 @@ class WebPanel:
             return verify_password_hash(password, stored_hash)
         expected_pw = self.config.panel.admin_password
         return bool(expected_pw) and hmac.compare_digest(password, expected_pw)
+
+    async def handle_favicon(self, request: web.Request) -> web.Response:
+        return web.Response(text=_FAVICON_SVG, content_type="image/svg+xml")
 
     async def handle_login_page(self, request: web.Request) -> web.Response:
         if not self.config.panel.enabled:
@@ -524,14 +538,6 @@ class WebPanel:
                     f'</a>'
                 )
 
-            transcribe_btn = (
-                f'<form method="post" action="/panel/recordings/transcribe">'
-                f'<input type="hidden" name="rel_path" value="{html.escape(rel)}">'
-                f'<button class="btn btn-secondary btn-sm" type="submit">Transcribe</button></form>'
-                if (self.server and self.server.transcriber.enabled)
-                else ""
-            )
-
             rec_rows.append(
                 f"""
                 <tr>
@@ -547,7 +553,6 @@ class WebPanel:
                   <td><audio controls preload="none" src="{html.escape(url_path)}"></audio></td>
                   <td>
                     <div class="row">
-                      {transcribe_btn}
                       <a class="btn btn-secondary btn-sm" href="{html.escape(url_path)}" download>Download</a>
                       <form method="post" action="/panel/recordings/delete">
                         <input type="hidden" name="rel_path" value="{html.escape(rel)}">
@@ -830,15 +835,6 @@ class WebPanel:
                 f'border-radius:10px;white-space:pre-wrap;line-height:1.6;font-size:15px">{html.escape(content)}</div>'
             )
 
-        transcribe_btn = (
-            f'<form method="post" action="/panel/recordings/transcribe">'
-            f'<input type="hidden" name="rel_path" value="{html.escape(rel_path)}">'
-            f'<input type="hidden" name="next" value="{html.escape(detail_path)}">'
-            f'<button class="btn btn-secondary btn-sm" type="submit">Transcribe</button></form>'
-            if (self.server and self.server.transcriber.enabled)
-            else ""
-        )
-
         body = f"""
         <header>
           <div>
@@ -874,10 +870,7 @@ class WebPanel:
         </div>
 
         <div class="card">
-          <div class="row" style="justify-content:space-between;margin-bottom:8px">
-            <h2 style="margin:0">Transcript</h2>
-            {transcribe_btn}
-          </div>
+          <h2 style="margin-bottom:8px">Transcript</h2>
           <div>{tr_status_html}</div>
           {tr_body_html}
         </div>
@@ -915,22 +908,6 @@ class WebPanel:
             target.unlink(missing_ok=True)
             self.db.delete_recording_meta(rel_path)
         raise web.HTTPFound("/")
-
-    async def handle_panel_transcribe_recording(self, request: web.Request) -> web.Response:
-        if self._current_user(request) is None:
-            raise web.HTTPFound("/login")
-        form = await request.post()
-        rel_path = str(form.get("rel_path", ""))
-        next_url = str(form.get("next", "/"))
-        if not next_url.startswith("/"):
-            next_url = "/"
-        if (
-            self.server is not None
-            and self.server.transcriber.enabled
-            and self._resolve_recording(rel_path) is not None
-        ):
-            self.server.transcriber.enqueue(rel_path, None)
-        raise web.HTTPFound(next_url)
 
     async def handle_panel_change_password(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
