@@ -170,6 +170,18 @@ def _base_html(title: str, body: str) -> str:
     border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;
   }}
   audio {{ height: 32px; max-width: 280px; }}
+  .tr-details summary {{
+    cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600;
+  }}
+  .tr-preview {{
+    color: var(--subtext); font-size: 13px; max-width: 260px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }}
+  .tr-full {{
+    margin-top: 6px; padding: 8px 10px; max-width: 360px; max-height: 220px;
+    overflow-y: auto; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; font-size: 13px; white-space: pre-wrap; line-height: 1.45;
+  }}
 </style>
 <script>
   (function() {{
@@ -503,7 +515,19 @@ class WebPanel:
                     else ""
                 )
                 snippet = tr.text or "(no speech detected)"
-                tr_html = f'{lang_badge}<div class="muted" style="max-width:300px;white-space:normal">{html.escape(snippet)}</div>'
+                if len(snippet) <= 90:
+                    tr_html = f'{lang_badge}<div class="muted" style="max-width:260px;white-space:normal">{html.escape(snippet)}</div>'
+                else:
+                    word_count = len(snippet.split())
+                    preview = snippet[:80].rstrip() + "…"
+                    tr_html = (
+                        f'{lang_badge}'
+                        f'<div class="tr-preview">{html.escape(preview)}</div>'
+                        f'<details class="tr-details">'
+                        f'<summary>Read full ({word_count} words)</summary>'
+                        f'<div class="tr-full">{html.escape(snippet)}</div>'
+                        f'</details>'
+                    )
 
             transcribe_btn = (
                 f'<form method="post" action="/panel/recordings/transcribe">'
