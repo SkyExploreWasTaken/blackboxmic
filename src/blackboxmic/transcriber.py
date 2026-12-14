@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from blackboxmic.config import TranscriptionConfig
+from blackboxmic.crypto_io import decrypt_recording_bytes, is_encrypted_file
 from blackboxmic.db import Database
 
 logger = logging.getLogger("blackboxmic.transcriber")
@@ -26,10 +27,13 @@ class TranscriptionWorker:
         config: TranscriptionConfig,
         recordings_dir: Path,
         db: Database,
+        *,
+        master_key: bytes | None = None,
     ) -> None:
         self._config = config
         self._recordings_dir = recordings_dir
         self._db = db
+        self._master_key = master_key
         self._queue: asyncio.Queue[tuple[str, str | None]] = asyncio.Queue()
         self._task: asyncio.Task[None] | None = None
         self._model: Any = None
@@ -127,6 +131,32 @@ class TranscriptionWorker:
         return self._model
 
     def _decode_audio_16k(self, full_path: Path) -> np.ndarray:
+        if is_encrypted_file(full_path):
+            if self._master_key is None:
+                raise RuntimeError("Encrypted recording requires storage.encryption_key")
+            raw_bytes = decrypt_recording_bytes(full_path, self._master_key)
+            proc = subprocess.run(
+                [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    "pipe:0",
+                    "-ar",
+                    "16000",
+                    "-ac",
+                    "1",
+                    "-f",
+                    "f32le",
+                    "pipe:1",
+                ],
+                input=raw_bytes,
+                capture_output=True,
+                check=True,
+            )
+            return np.frombuffer(proc.stdout, dtype=np.float32)
+
         proc = subprocess.run(
             [
                 "ffmpeg",

@@ -28,6 +28,7 @@ class StorageConfig:
     flush_interval_seconds: float = 2.0
     max_segment_seconds: float = 3600.0
     time_separator: str = "-"
+    encryption_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,7 @@ def load_config(path: Path) -> AppConfig:
             flush_interval_seconds=flush_interval,
             max_segment_seconds=float(storage_raw.get("max_segment_seconds", 3600.0)),
             time_separator=time_separator,
+            encryption_key=str(storage_raw.get("encryption_key", "")).strip(),
         ),
         auth=AuthConfig(devices=devices),
         panel=PanelConfig(

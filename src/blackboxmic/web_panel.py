@@ -19,6 +19,7 @@ import qrcode.image.svg
 
 from blackboxmic import __version__
 from blackboxmic.config import AppConfig
+from blackboxmic.crypto_io import decrypt_recording_bytes, is_encrypted_file, parse_master_key
 from blackboxmic.db import Database, hash_password, verify_password_hash
 from blackboxmic.storage import sanitize_device_id
 from blackboxmic.version_compat import COMPAT_KEY
@@ -877,13 +878,26 @@ class WebPanel:
         """
         return web.Response(text=_base_html(f"Recording - {rel_path}", body), content_type="text/html")
 
+    def _serve_recording_file(self, target: Path) -> web.StreamResponse:
+        if is_encrypted_file(target):
+            master_key = parse_master_key(self.config.storage.encryption_key)
+            if master_key is None:
+                raise web.HTTPInternalServerError(text="Encryption key not configured")
+            plaintext = decrypt_recording_bytes(target, master_key)
+            return web.Response(
+                body=plaintext,
+                content_type="audio/ogg",
+                headers={"Accept-Ranges": "none"},
+            )
+        return web.FileResponse(target, headers={"Content-Type": "audio/ogg"})
+
     async def handle_get_recording(self, request: web.Request) -> web.StreamResponse:
         if self._current_user(request) is None:
             raise web.HTTPUnauthorized()
         target = self._resolve_recording(request.match_info["rel_path"])
         if target is None:
             raise web.HTTPNotFound()
-        return web.FileResponse(target, headers={"Content-Type": "audio/ogg"})
+        return self._serve_recording_file(target)
 
     async def handle_panel_describe_recording(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
@@ -957,7 +971,7 @@ class WebPanel:
         target = self._resolve_recording(request.match_info["rel_path"], device_id=device_id)
         if target is None:
             raise web.HTTPNotFound()
-        return web.FileResponse(target, headers={"Content-Type": "audio/ogg"})
+        return self._serve_recording_file(target)
 
     async def handle_api_device_describe_recording(self, request: web.Request) -> web.Response:
         try:

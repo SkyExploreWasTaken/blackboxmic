@@ -20,6 +20,7 @@ from aiohttp import WSMsgType, web
 
 from blackboxmic import __version__
 from blackboxmic.config import AppConfig, load_config
+from blackboxmic.crypto_io import EncryptedFileStream, parse_master_key
 from blackboxmic.db import Database, DeviceRecord, verify_ecdsa_signature
 from blackboxmic.ogg_opus import OggOpusWriter
 from blackboxmic.storage import open_recording_file, sanitize_device_id
@@ -82,12 +83,14 @@ class BlackboxServer:
 
     def __init__(self, config: AppConfig) -> None:
         self.config = config
+        self._master_key = parse_master_key(config.storage.encryption_key)
         self.db = Database(config.storage.db_path)
         self.active_sessions: dict[str, ActiveSession] = {}
         self.transcriber = TranscriptionWorker(
             config.transcription,
             config.storage.recordings_dir,
             self.db,
+            master_key=self._master_key,
         )
         self.panel = WebPanel(config, self.db, self)
         self._runner: web.AppRunner | None = None
@@ -157,6 +160,31 @@ class BlackboxServer:
             self._runner = None
             self._site = None
         self.db.close()
+
+    def _open_writer(
+        self,
+        device_id: str,
+        started_at: datetime,
+        channels: int,
+        sample_rate: int,
+    ) -> tuple[Path, OggOpusWriter]:
+        recording_path, file_obj = open_recording_file(
+            self.config.storage.recordings_dir,
+            device_id,
+            started_at,
+            time_separator=self.config.storage.time_separator,
+        )
+        stream = (
+            EncryptedFileStream(file_obj, self._master_key)
+            if self._master_key is not None
+            else file_obj
+        )
+        writer = OggOpusWriter(
+            stream,
+            channels=channels,
+            input_sample_rate=sample_rate,
+        )
+        return recording_path, writer
 
     async def _handle_root(self, request: web.Request) -> web.StreamResponse:
         if request.headers.get("Upgrade", "").lower() == "websocket":
@@ -252,16 +280,8 @@ class BlackboxServer:
             language_hint = str(payload.get("language", "auto")).strip().lower() or "auto"
             started_at = _parse_started_at(payload.get("started_at"))
 
-            recording_path, file_obj = open_recording_file(
-                self.config.storage.recordings_dir,
-                device_id,
-                started_at,
-                time_separator=self.config.storage.time_separator,
-            )
-            writer = OggOpusWriter(
-                file_obj,
-                channels=channels,
-                input_sample_rate=sample_rate,
+            recording_path, writer = self._open_writer(
+                device_id, started_at, channels, sample_rate
             )
             self._active_writers.add(writer)
             session_device_id = device_id
@@ -318,16 +338,11 @@ class BlackboxServer:
                                     self.config.storage.recordings_dir
                                 ).as_posix()
                                 self.transcriber.enqueue(rel, language_hint)
-                            recording_path, file_obj = open_recording_file(
-                                self.config.storage.recordings_dir,
+                            recording_path, writer = self._open_writer(
                                 device_id,
                                 datetime.now().astimezone(),
-                                time_separator=self.config.storage.time_separator,
-                            )
-                            writer = OggOpusWriter(
-                                file_obj,
-                                channels=channels,
-                                input_sample_rate=sample_rate,
+                                channels,
+                                sample_rate,
                             )
                             self._active_writers.add(writer)
                             session.writer = writer
