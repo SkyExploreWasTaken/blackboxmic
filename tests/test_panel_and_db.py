@@ -545,6 +545,21 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
                     logs_html = await r.text()
                     assert "Transcription Worker Logs" in logs_html
                     assert rec_rel in logs_html
+
+                async with http.get(f"{base}/panel/admin") as r:
+                    assert r.status == 200
+                    admin_html = await r.text()
+                    assert "console.groq.com/keys" in admin_html
+                    assert "Admin Password" in admin_html
+
+                async with http.post(
+                    f"{base}/panel/transcription",
+                    data={"provider": "groq", "groq_api_key": "gsk_test_123"},
+                ) as r:
+                    assert r.status == 200
+                    assert "groq" in await r.text()
+                    assert server.transcriber.get_provider() == "groq"
+                    assert server.transcriber.get_groq_api_key() == "gsk_test_123"
                 async with http.get(f"{base}/?q=nonexistentwordxyz") as r:
                     assert r.status == 200
                     assert f"/panel/recordings/{rec_rel}" not in await r.text()

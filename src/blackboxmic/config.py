@@ -54,9 +54,12 @@ class TranscriptionConfig:
     """Server-side Whisper transcription settings."""
 
     enabled: bool = False
-    model_size: str = "large-v3-turbo"
+    provider: str = "local"
+    model_size: str = "medium"
     device: str = "cpu"
     compute_type: str = "int8"
+    groq_api_key: str = ""
+    groq_model: str = "whisper-large-v3-turbo"
 
 
 @dataclass(frozen=True)
@@ -124,8 +127,11 @@ def load_config(path: Path) -> AppConfig:
         ),
         transcription=TranscriptionConfig(
             enabled=bool(trans_raw.get("enabled", False)),
-            model_size=str(trans_raw.get("model_size", "large-v3-turbo")),
+            provider=str(trans_raw.get("provider", "local")).strip().lower(),
+            model_size=str(trans_raw.get("model_size", "medium")),
             device=str(trans_raw.get("device", "cpu")),
             compute_type=str(trans_raw.get("compute_type", "int8")),
+            groq_api_key=str(trans_raw.get("groq_api_key", "")).strip(),
+            groq_model=str(trans_raw.get("groq_model", "whisper-large-v3-turbo")).strip(),
         ),
     )

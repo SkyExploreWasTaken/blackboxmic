@@ -251,6 +251,8 @@ class WebPanel:
         app.router.add_get("/panel/pair", self.handle_create_pair)
         app.router.add_post("/panel/pair", self.handle_create_pair)
         app.router.add_get("/panel/state", self.handle_panel_state)
+        app.router.add_get("/panel/admin", self.handle_admin_page)
+        app.router.add_post("/panel/transcription", self.handle_panel_transcription_settings)
         app.router.add_get("/panel/transcriber/logs", self.handle_transcriber_logs)
         app.router.add_post("/panel/devices/{device_id}/rename", self.handle_panel_rename)
         app.router.add_post("/panel/devices/{device_id}/reset", self.handle_panel_reset)
@@ -593,18 +595,6 @@ class WebPanel:
             else '<p class="muted">No matching recordings.</p>'
         )
 
-        pw_card = """
-        <div class="card">
-          <h2>Admin Password</h2>
-          <form method="post" action="/panel/password" class="row">
-            <input type="password" name="old_password" placeholder="Current password" required>
-            <input type="password" name="new_password" placeholder="New password (min 8 chars)" required minlength="8">
-            <input type="password" name="confirm_password" placeholder="Confirm new password" required minlength="8">
-            <button class="btn btn-secondary" type="submit">Change Password</button>
-          </form>
-        </div>
-        """
-
         # Transcription Worker status card
         tr_status = self.server.transcriber.get_status() if self.server else {"enabled": False, "state": "disabled"}
         tr_state = str(tr_status.get("state", "disabled"))
@@ -674,6 +664,7 @@ class WebPanel:
           </div>
           <div class="row">
             <a class="btn btn-secondary" href="/">Refresh</a>
+            <a class="btn btn-secondary" href="/panel/admin">Admin</a>
             <form method="post" action="/panel/pair">
               <button class="btn" type="submit">Pair New Device</button>
             </form>
@@ -698,7 +689,6 @@ class WebPanel:
           <h2>Recent Recordings</h2>
           {rec_html}
         </div>
-        {pw_card}
         {auto_refresh_script}
         """
         return web.Response(text=_base_html("BlackboxMic Panel", body), content_type="text/html")
@@ -979,6 +969,96 @@ class WebPanel:
             self.db.delete_recording_meta(rel_path)
         raise web.HTTPFound("/")
 
+    async def handle_admin_page(
+        self,
+        request: web.Request,
+        *,
+        banner_msg: str | None = None,
+    ) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+
+        banner_html = f'<div class="banner">{banner_msg}</div>' if banner_msg else ""
+        provider = self.server.transcriber.get_provider() if self.server else "local"
+        groq_set = bool(self.server.transcriber.get_groq_api_key()) if self.server else False
+        groq_badge = (
+            '<span class="badge badge-ok">Key configured</span>'
+            if groq_set
+            else '<span class="badge badge-warn">No key set</span>'
+        )
+
+        body = f"""
+        <header>
+          <div>
+            <h1>Admin Settings</h1>
+            <div class="muted">Server v{html.escape(__version__)} ({html.escape(COMPAT_KEY)})</div>
+          </div>
+          <div class="row">
+            <a class="btn btn-secondary" href="/">Back to Dashboard</a>
+            <button class="btn btn-secondary" type="button" onclick="toggleTheme()">Theme</button>
+            <form method="post" action="/logout">
+              <button class="btn btn-secondary" type="submit">Logout</button>
+            </form>
+          </div>
+        </header>
+        {banner_html}
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <h2 style="margin:0">Transcription Provider</h2>
+            {groq_badge}
+          </div>
+          <div class="muted" style="margin:10px 0 14px">
+            <b>How to get a Groq API key:</b><br>
+            1. Sign in at <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color:var(--accent)">console.groq.com/keys</a> and click <b>Create API Key</b>.<br>
+            2. Recommended for privacy: in Groq Console open <b>Data Controls</b> and enable <b>Zero Data Retention (ZDR)</b> so Groq does not log audio or transcripts.<br>
+            3. Paste the key below, choose <b>GroqCloud API</b>, and save.
+          </div>
+          <form method="post" action="/panel/transcription">
+            <div class="row" style="margin-bottom:12px">
+              <label><input type="radio" name="provider" value="local" {'checked' if provider == 'local' else ''}> Local (faster-whisper on CPU)</label>
+              <label><input type="radio" name="provider" value="groq" {'checked' if provider == 'groq' else ''}> GroqCloud API (whisper-large-v3-turbo)</label>
+            </div>
+            <div class="row" style="margin-bottom:12px">
+              <input type="password" name="groq_api_key" placeholder="Groq API key (leave blank to keep current)" style="flex:1;min-width:260px">
+              <label class="muted"><input type="checkbox" name="clear_groq_key" value="1"> Clear saved key</label>
+            </div>
+            <button class="btn" type="submit">Save Transcription Settings</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Admin Password</h2>
+          <form method="post" action="/panel/password" class="row">
+            <input type="password" name="old_password" placeholder="Current password" required>
+            <input type="password" name="new_password" placeholder="New password (min 8 chars)" required minlength="8">
+            <input type="password" name="confirm_password" placeholder="Confirm new password" required minlength="8">
+            <button class="btn btn-secondary" type="submit">Change Password</button>
+          </form>
+        </div>
+        """
+        return web.Response(text=_base_html("BlackboxMic - Admin", body), content_type="text/html")
+
+    async def handle_panel_transcription_settings(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        form = await request.post()
+        provider = str(form.get("provider", "local")).strip().lower()
+        if provider not in {"local", "groq"}:
+            provider = "local"
+        self.db.set_setting("transcription_provider", provider)
+
+        clear_key = str(form.get("clear_groq_key", "")) == "1"
+        new_key = str(form.get("groq_api_key", "")).strip()
+        if clear_key:
+            self.db.set_setting("groq_api_key", "")
+        elif new_key:
+            self.db.set_setting("groq_api_key", new_key)
+
+        return await self.handle_admin_page(
+            request,
+            banner_msg=f"Transcription settings saved (provider: <b>{html.escape(provider)}</b>).",
+        )
+
     async def handle_panel_change_password(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
             raise web.HTTPFound("/login")
@@ -988,17 +1068,17 @@ class WebPanel:
         confirm_pw = str(form.get("confirm_password", ""))
 
         if not self._verify_admin_password(old_pw):
-            return await self.handle_dashboard(
+            return await self.handle_admin_page(
                 request,
                 banner_msg='<span style="color:var(--danger)">Current password is incorrect.</span>',
             )
         if len(new_pw) < 8 or new_pw != confirm_pw:
-            return await self.handle_dashboard(
+            return await self.handle_admin_page(
                 request,
                 banner_msg='<span style="color:var(--danger)">New passwords must match and be at least 8 characters.</span>',
             )
         self.db.set_setting("admin_password_hash", hash_password(new_pw))
-        return await self.handle_dashboard(request, banner_msg="Admin password updated.")
+        return await self.handle_admin_page(request, banner_msg="Admin password updated.")
 
     async def handle_api_device_list_recordings(self, request: web.Request) -> web.Response:
         device_id = self._authenticate_device_headers(request)

@@ -11,6 +11,7 @@ import subprocess
 import time
 from typing import Any
 
+from aiohttp import ClientSession, FormData
 import numpy as np
 
 from blackboxmic.config import TranscriptionConfig
@@ -70,18 +71,31 @@ class TranscriptionWorker:
     def get_logs(self) -> list[str]:
         return list(self._log_lines)
 
+    def get_provider(self) -> str:
+        val = (self._db.get_setting("transcription_provider") or self._config.provider).strip().lower()
+        return val if val in {"local", "groq"} else "local"
+
+    def get_groq_api_key(self) -> str:
+        val = self._db.get_setting("groq_api_key")
+        if val is not None:
+            return val.strip()
+        return self._config.groq_api_key.strip()
+
     def get_status(self) -> dict[str, Any]:
         elapsed = (
             round(time.monotonic() - self._job_started_at, 1)
             if self._job_started_at is not None
             else None
         )
+        provider = self.get_provider()
         return {
             "enabled": self._config.enabled,
+            "provider": provider,
+            "groq_configured": bool(self.get_groq_api_key()),
             "state": self._state,
-            "model_size": self._config.model_size,
-            "device": self._config.device,
-            "compute_type": self._config.compute_type,
+            "model_size": self._config.groq_model if provider == "groq" else self._config.model_size,
+            "device": "groq-api" if provider == "groq" else self._config.device,
+            "compute_type": "cloud" if provider == "groq" else self._config.compute_type,
             "model_loaded": self._model is not None,
             "current_file": self._current_file,
             "current_language": self._current_language or "auto",
@@ -226,25 +240,76 @@ class TranscriptionWorker:
         detected_lang = getattr(info, "language", "") or (language or "")
         return detected_lang, text
 
+    async def _transcribe_groq(self, full_path: Path, language: str | None) -> tuple[str, str]:
+        api_key = self.get_groq_api_key()
+        if not api_key:
+            raise RuntimeError("Groq provider selected but no Groq API key is configured")
+
+        if is_encrypted_file(full_path):
+            if self._master_key is None:
+                raise RuntimeError("Encrypted recording requires storage.encryption_key")
+            audio_bytes = decrypt_recording_bytes(full_path, self._master_key)
+        else:
+            audio_bytes = full_path.read_bytes()
+
+        if len(audio_bytes) > 25 * 1024 * 1024:
+            raise RuntimeError("Recording exceeds Groq 25 MB upload limit; use local provider")
+
+        form = FormData()
+        form.add_field(
+            "file",
+            audio_bytes,
+            filename=full_path.with_suffix(".ogg").name,
+            content_type="audio/ogg",
+        )
+        form.add_field("model", self._config.groq_model)
+        form.add_field("response_format", "verbose_json")
+        if language:
+            form.add_field("language", language)
+
+        logger.info("Transcribing %s via Groq (%s)", full_path.name, self._config.groq_model)
+        async with ClientSession() as http:
+            async with http.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers={"Authorization": f"Bearer {api_key}"},
+                data=form,
+            ) as resp:
+                body = await resp.text()
+                if resp.status != 200:
+                    raise RuntimeError(f"Groq API HTTP {resp.status}: {body[:200]}")
+                data = await resp.json()
+
+        text = str(data.get("text", "")).strip()
+        detected_lang = str(data.get("language", "") or (language or "")).strip()
+        return detected_lang, text
+
     async def _run_loop(self) -> None:
         loop = asyncio.get_running_loop()
         while True:
             rel_path, language = await self._queue.get()
+            provider = self.get_provider()
             self._current_file = rel_path
             self._current_language = language
             self._job_started_at = time.monotonic()
-            self._state = "transcribing" if self._model is not None else "loading_model"
+            self._state = (
+                "transcribing"
+                if (provider == "groq" or self._model is not None)
+                else "loading_model"
+            )
             try:
                 full_path = self._recordings_dir / rel_path
                 if not full_path.is_file():
                     continue
                 self._db.set_transcript(rel_path, status="running", language=language or "")
-                detected_lang, text = await loop.run_in_executor(
-                    None,
-                    self._transcribe_sync,
-                    full_path,
-                    language,
-                )
+                if provider == "groq":
+                    detected_lang, text = await self._transcribe_groq(full_path, language)
+                else:
+                    detected_lang, text = await loop.run_in_executor(
+                        None,
+                        self._transcribe_sync,
+                        full_path,
+                        language,
+                    )
                 self._db.set_transcript(
                     rel_path,
                     status="done",
