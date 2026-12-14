@@ -414,6 +414,11 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
                     assert rec_rel in html_text
                     assert COMPAT_KEY in html_text
                     assert "Transcription Worker" in html_text
+                async with http.get(f"{base}/panel/recording/{rec_rel}") as r:
+                    assert r.status == 200
+                    detail_html = await r.text()
+                    assert "Recording Details" in detail_html
+                    assert "Bonjour ceci est un test BlackboxMic" in detail_html
                 async with http.get(f"{base}/panel/state") as r:
                     assert r.status == 200
                     st = await r.json()

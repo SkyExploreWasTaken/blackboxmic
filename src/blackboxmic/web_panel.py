@@ -233,6 +233,7 @@ class WebPanel:
         app.router.add_post("/panel/sessions/{device_id}/pause", self.handle_session_pause)
         app.router.add_post("/panel/sessions/{device_id}/resume", self.handle_session_resume)
         app.router.add_post("/panel/sessions/{device_id}/force-stop", self.handle_session_force_stop)
+        app.router.add_get("/panel/recording/{rel_path:.+}", self.handle_recording_detail)
         app.router.add_get("/panel/recordings/{rel_path:.+}", self.handle_get_recording)
         app.router.add_post("/panel/recordings/describe", self.handle_panel_describe_recording)
         app.router.add_post("/panel/recordings/delete", self.handle_panel_delete_recording)
@@ -500,14 +501,15 @@ class WebPanel:
         rec_rows = []
         for rel, size in rec_items:
             url_path = "/panel/recordings/" + quote(rel, safe="/")
+            detail_path = "/panel/recording/" + quote(rel, safe="/")
             desc = descriptions.get(rel, "")
             tr = transcripts.get(rel)
             if tr is None:
-                tr_html = '<span class="muted">Not transcribed</span>'
+                tr_html = f'<a href="{html.escape(detail_path)}" class="muted">Not transcribed</a>'
             elif tr.status in ("queued", "running"):
-                tr_html = f'<span class="badge badge-warn">{html.escape(tr.status)}</span>'
+                tr_html = f'<a href="{html.escape(detail_path)}" style="text-decoration:none"><span class="badge badge-warn">{html.escape(tr.status)}</span></a>'
             elif tr.status == "error":
-                tr_html = f'<span class="badge badge-danger" title="{html.escape(tr.error)}">error</span>'
+                tr_html = f'<a href="{html.escape(detail_path)}" style="text-decoration:none" title="{html.escape(tr.error)}"><span class="badge badge-danger">error</span></a>'
             else:
                 lang_badge = (
                     f'<span class="badge badge-ok">{html.escape(tr.language)}</span> '
@@ -515,19 +517,12 @@ class WebPanel:
                     else ""
                 )
                 snippet = tr.text or "(no speech detected)"
-                if len(snippet) <= 90:
-                    tr_html = f'{lang_badge}<div class="muted" style="max-width:260px;white-space:normal">{html.escape(snippet)}</div>'
-                else:
-                    word_count = len(snippet.split())
-                    preview = snippet[:80].rstrip() + "…"
-                    tr_html = (
-                        f'{lang_badge}'
-                        f'<div class="tr-preview">{html.escape(preview)}</div>'
-                        f'<details class="tr-details">'
-                        f'<summary>Read full ({word_count} words)</summary>'
-                        f'<div class="tr-full">{html.escape(snippet)}</div>'
-                        f'</details>'
-                    )
+                preview = snippet[:80].rstrip() + "…" if len(snippet) > 80 else snippet
+                tr_html = (
+                    f'<a href="{html.escape(detail_path)}" style="text-decoration:none;color:inherit">'
+                    f'{lang_badge}<div class="tr-preview">{html.escape(preview)}</div>'
+                    f'</a>'
+                )
 
             transcribe_btn = (
                 f'<form method="post" action="/panel/recordings/transcribe">'
@@ -540,7 +535,7 @@ class WebPanel:
             rec_rows.append(
                 f"""
                 <tr>
-                  <td class="mono">{html.escape(rel)}<br><span class="muted">{max(1, size // 1024)} KB</span></td>
+                  <td class="mono"><a href="{html.escape(detail_path)}" style="color:var(--accent);text-decoration:none">{html.escape(rel)}</a><br><span class="muted">{max(1, size // 1024)} KB</span></td>
                   <td>
                     <form method="post" action="/panel/recordings/describe" class="row">
                       <input type="hidden" name="rel_path" value="{html.escape(rel)}">
@@ -793,6 +788,102 @@ class WebPanel:
             return None
         return target
 
+    async def handle_recording_detail(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        rel_path = request.match_info["rel_path"]
+        target = self._resolve_recording(rel_path)
+        if target is None:
+            raise web.HTTPNotFound()
+
+        stat = target.stat()
+        size_kb = max(1, stat.st_size // 1024)
+        mtime = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        device_id = rel_path.split("/", 1)[0]
+        dev_obj = self.db.get_device(device_id)
+        dev_label = f"{dev_obj.custom_name} ({device_id})" if dev_obj else device_id
+
+        desc = self.db.get_recording_descriptions([rel_path]).get(rel_path, "")
+        tr = self.db.get_transcripts([rel_path]).get(rel_path)
+        url_path = "/panel/recordings/" + quote(rel_path, safe="/")
+        detail_path = "/panel/recording/" + quote(rel_path, safe="/")
+
+        if tr is None:
+            tr_status_html = '<span class="muted">Not transcribed yet.</span>'
+            tr_body_html = ""
+        elif tr.status in ("queued", "running"):
+            tr_status_html = f'<span class="badge badge-warn">{html.escape(tr.status)}</span>'
+            tr_body_html = '<p class="muted">Transcription in progress…</p>'
+        elif tr.status == "error":
+            tr_status_html = f'<span class="badge badge-danger">error</span> <span class="muted">{html.escape(tr.error)}</span>'
+            tr_body_html = ""
+        else:
+            lang_badge = (
+                f'<span class="badge badge-ok">{html.escape(tr.language)}</span>'
+                if tr.language
+                else ""
+            )
+            tr_status_html = f"{lang_badge} <span class='muted'>Updated {html.escape(tr.updated_at[:19])} UTC</span>"
+            content = tr.text or "(no speech detected)"
+            tr_body_html = (
+                f'<div style="margin-top:12px;padding:14px;background:var(--bg);border:1px solid var(--border);'
+                f'border-radius:10px;white-space:pre-wrap;line-height:1.6;font-size:15px">{html.escape(content)}</div>'
+            )
+
+        transcribe_btn = (
+            f'<form method="post" action="/panel/recordings/transcribe">'
+            f'<input type="hidden" name="rel_path" value="{html.escape(rel_path)}">'
+            f'<input type="hidden" name="next" value="{html.escape(detail_path)}">'
+            f'<button class="btn btn-secondary btn-sm" type="submit">Transcribe</button></form>'
+            if (self.server and self.server.transcriber.enabled)
+            else ""
+        )
+
+        body = f"""
+        <header>
+          <div>
+            <h1>Recording Details</h1>
+            <div class="muted mono">{html.escape(rel_path)}</div>
+          </div>
+          <div class="row">
+            <a class="btn btn-secondary" href="/">Back to Dashboard</a>
+            <button class="btn btn-secondary" type="button" onclick="toggleTheme()">Theme</button>
+            <form method="post" action="/logout">
+              <button class="btn btn-secondary" type="submit">Logout</button>
+            </form>
+          </div>
+        </header>
+
+        <div class="card">
+          <h2>Info &amp; Playback</h2>
+          <p class="muted">Device: <b>{html.escape(dev_label)}</b> · Size: <span class="mono">{size_kb} KB</span> · Modified: <span class="mono">{html.escape(mtime)}</span></p>
+          <div class="row" style="margin:12px 0">
+            <audio controls src="{html.escape(url_path)}" style="max-width:420px;width:100%"></audio>
+            <a class="btn btn-secondary btn-sm" href="{html.escape(url_path)}" download>Download</a>
+            <form method="post" action="/panel/recordings/delete">
+              <input type="hidden" name="rel_path" value="{html.escape(rel_path)}">
+              <button class="btn btn-danger btn-sm" type="submit">Delete</button>
+            </form>
+          </div>
+          <form method="post" action="/panel/recordings/describe" class="row" style="margin-top:12px">
+            <input type="hidden" name="rel_path" value="{html.escape(rel_path)}">
+            <input type="hidden" name="next" value="{html.escape(detail_path)}">
+            <input type="text" name="description" value="{html.escape(desc)}" placeholder="Add description..." style="flex:1;min-width:220px">
+            <button class="btn btn-sm" type="submit">Save Description</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h2 style="margin:0">Transcript</h2>
+            {transcribe_btn}
+          </div>
+          <div>{tr_status_html}</div>
+          {tr_body_html}
+        </div>
+        """
+        return web.Response(text=_base_html(f"Recording - {rel_path}", body), content_type="text/html")
+
     async def handle_get_recording(self, request: web.Request) -> web.StreamResponse:
         if self._current_user(request) is None:
             raise web.HTTPUnauthorized()
@@ -807,9 +898,12 @@ class WebPanel:
         form = await request.post()
         rel_path = str(form.get("rel_path", ""))
         description = str(form.get("description", ""))
+        next_url = str(form.get("next", "/"))
+        if not next_url.startswith("/"):
+            next_url = "/"
         if self._resolve_recording(rel_path) is not None:
             self.db.set_recording_description(rel_path, description)
-        raise web.HTTPFound("/")
+        raise web.HTTPFound(next_url)
 
     async def handle_panel_delete_recording(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
@@ -827,13 +921,16 @@ class WebPanel:
             raise web.HTTPFound("/login")
         form = await request.post()
         rel_path = str(form.get("rel_path", ""))
+        next_url = str(form.get("next", "/"))
+        if not next_url.startswith("/"):
+            next_url = "/"
         if (
             self.server is not None
             and self.server.transcriber.enabled
             and self._resolve_recording(rel_path) is not None
         ):
             self.server.transcriber.enqueue(rel_path, None)
-        raise web.HTTPFound("/")
+        raise web.HTTPFound(next_url)
 
     async def handle_panel_change_password(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
