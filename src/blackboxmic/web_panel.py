@@ -251,6 +251,7 @@ class WebPanel:
         app.router.add_get("/panel/pair", self.handle_create_pair)
         app.router.add_post("/panel/pair", self.handle_create_pair)
         app.router.add_get("/panel/state", self.handle_panel_state)
+        app.router.add_get("/panel/transcriber/logs", self.handle_transcriber_logs)
         app.router.add_post("/panel/devices/{device_id}/rename", self.handle_panel_rename)
         app.router.add_post("/panel/devices/{device_id}/reset", self.handle_panel_reset)
         app.router.add_post("/panel/devices/{device_id}/revoke", self.handle_panel_revoke)
@@ -628,7 +629,10 @@ class WebPanel:
             <div class="card" id="transcriberCard">
               <div class="row" style="justify-content:space-between">
                 <h2 style="margin:0">Transcription Worker</h2>
-                <span class="badge {tr_badge_cls}" id="trState">{html.escape(tr_state)}</span>
+                <div class="row">
+                  <a class="btn btn-secondary btn-sm" href="/panel/transcriber/logs">View Logs</a>
+                  <span class="badge {tr_badge_cls}" id="trState">{html.escape(tr_state)}</span>
+                </div>
               </div>
               <div class="muted" style="margin-top:8px" id="trDetails">
                 Model: <span class="mono">{html.escape(str(tr_status['model_size']))}</span>
@@ -728,6 +732,46 @@ class WebPanel:
                 "active_count": len(self.server.active_sessions) if self.server else 0,
                 "transcriber": self.server.transcriber.get_status() if self.server else None,
             }
+        )
+
+    async def handle_transcriber_logs(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        status = (
+            self.server.transcriber.get_status()
+            if self.server
+            else {"enabled": False, "state": "disabled"}
+        )
+        lines = self.server.transcriber.get_logs() if self.server else []
+        logs_text = "\n".join(lines) if lines else "(no transcription logs yet)"
+        state = str(status.get("state", "disabled"))
+        cur = (
+            f" · Current: <span class='mono'>{html.escape(str(status['current_file']))}</span> ({status.get('elapsed_seconds', 0)}s)"
+            if status.get("current_file")
+            else ""
+        )
+        body = f"""
+        <header>
+          <div>
+            <h1>Transcription Worker Logs</h1>
+            <div class="muted">State: <b>{html.escape(state)}</b> · Queued: <b>{status.get('queue_size', 0)}</b>{cur}</div>
+          </div>
+          <div class="row">
+            <a class="btn btn-secondary" href="/panel/transcriber/logs">Refresh</a>
+            <a class="btn btn-secondary" href="/">Back to Dashboard</a>
+            <button class="btn btn-secondary" type="button" onclick="toggleTheme()">Theme</button>
+          </div>
+        </header>
+        <div class="card">
+          <pre class="mono" style="margin:0;white-space:pre-wrap;font-size:13px;line-height:1.45;max-height:70vh;overflow-y:auto">{html.escape(logs_text)}</pre>
+        </div>
+        <script>
+          setTimeout(() => window.location.reload(), 4000);
+        </script>
+        """
+        return web.Response(
+            text=_base_html("BlackboxMic - Transcription Logs", body),
+            content_type="text/html",
         )
 
     async def handle_create_pair(self, request: web.Request) -> web.Response:

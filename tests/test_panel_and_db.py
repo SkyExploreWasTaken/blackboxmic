@@ -540,6 +540,11 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
                     assert r.status == 200
                     st = await r.json()
                     assert st["transcriber"]["completed_count"] == 1
+                async with http.get(f"{base}/panel/transcriber/logs") as r:
+                    assert r.status == 200
+                    logs_html = await r.text()
+                    assert "Transcription Worker Logs" in logs_html
+                    assert rec_rel in logs_html
                 async with http.get(f"{base}/?q=nonexistentwordxyz") as r:
                     assert r.status == 200
                     assert f"/panel/recordings/{rec_rel}" not in await r.text()

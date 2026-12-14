@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from contextlib import suppress
 import logging
 from pathlib import Path
@@ -17,6 +18,21 @@ from blackboxmic.crypto_io import decrypt_recording_bytes, is_encrypted_file
 from blackboxmic.db import Database
 
 logger = logging.getLogger("blackboxmic.transcriber")
+
+
+class _MemoryLogHandler(logging.Handler):
+    """Stores recent transcription log lines in a bounded ring buffer."""
+
+    def __init__(self, buf: deque[str]) -> None:
+        super().__init__(level=logging.INFO)
+        self._buf = buf
+        self.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self._buf.append(self.format(record))
+        except Exception:
+            pass
 
 
 class TranscriptionWorker:
@@ -44,10 +60,15 @@ class TranscriptionWorker:
         self._completed_count: int = 0
         self._failed_count: int = 0
         self._last_summary: str = ""
+        self._log_lines: deque[str] = deque(maxlen=500)
+        self._log_handler: _MemoryLogHandler | None = None
 
     @property
     def enabled(self) -> bool:
         return self._config.enabled
+
+    def get_logs(self) -> list[str]:
+        return list(self._log_lines)
 
     def get_status(self) -> dict[str, Any]:
         elapsed = (
@@ -74,6 +95,13 @@ class TranscriptionWorker:
     def start(self) -> None:
         if not self.enabled or self._task is not None:
             return
+        if self._log_handler is None:
+            self._log_handler = _MemoryLogHandler(self._log_lines)
+            for name in ("blackboxmic.transcriber", "faster_whisper"):
+                lg = logging.getLogger(name)
+                if lg.level == logging.NOTSET or lg.level > logging.INFO:
+                    lg.setLevel(logging.INFO)
+                lg.addHandler(self._log_handler)
         self.enqueue_missing()
         self._task = asyncio.create_task(self._run_loop())
 
@@ -104,6 +132,10 @@ class TranscriptionWorker:
         with suppress(asyncio.CancelledError):
             await self._task
         self._task = None
+        if self._log_handler is not None:
+            for name in ("blackboxmic.transcriber", "faster_whisper"):
+                logging.getLogger(name).removeHandler(self._log_handler)
+            self._log_handler = None
 
     def enqueue(self, rel_path: str, language: str | None = None) -> None:
         if not self.enabled:
