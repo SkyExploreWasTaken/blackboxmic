@@ -97,8 +97,6 @@ def load_config(path: Path) -> AppConfig:
     devices = {str(k): str(v) for k, v in devices_raw.items() if str(v)}
 
     session_secret = str(panel_raw.get("session_secret", "")).strip()
-    if not session_secret:
-        session_secret = secrets.token_hex(32)
 
     return AppConfig(
         server=ServerConfig(

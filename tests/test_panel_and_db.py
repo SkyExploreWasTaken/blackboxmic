@@ -162,6 +162,45 @@ def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        server=ServerConfig(host="127.0.0.1", port=0),
+        storage=StorageConfig(
+            recordings_dir=tmp_path / "rec",
+            db_path=tmp_path / "test.db",
+        ),
+        panel=PanelConfig(
+            enabled=True,
+            admin_username="admin",
+            admin_password="pw",
+            session_secret="",
+        ),
+    )
+
+    async def _run() -> None:
+        jar = CookieJar(unsafe=True)
+        server1 = BlackboxServer(cfg)
+        port1 = await server1.start()
+        async with ClientSession(cookie_jar=jar) as http:
+            async with http.post(
+                f"http://127.0.0.1:{port1}/login",
+                data={"username": "admin", "password": "pw"},
+            ) as r:
+                assert r.status == 200
+        await server1.stop()
+
+        server2 = BlackboxServer(cfg)
+        port2 = await server2.start()
+        try:
+            async with ClientSession(cookie_jar=jar) as http:
+                async with http.get(f"http://127.0.0.1:{port2}/", allow_redirects=False) as r:
+                    assert r.status == 200
+        finally:
+            await server2.stop()
+
+    asyncio.run(_run())
+
+
 def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> None:
     updates_dir = tmp_path / "updates"
     updates_dir.mkdir(parents=True, exist_ok=True)
@@ -295,6 +334,45 @@ def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> N
     asyncio.run(_run())
 
 
+def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        server=ServerConfig(host="127.0.0.1", port=0),
+        storage=StorageConfig(
+            recordings_dir=tmp_path / "rec",
+            db_path=tmp_path / "test.db",
+        ),
+        panel=PanelConfig(
+            enabled=True,
+            admin_username="admin",
+            admin_password="pw",
+            session_secret="",
+        ),
+    )
+
+    async def _run() -> None:
+        jar = CookieJar(unsafe=True)
+        server1 = BlackboxServer(cfg)
+        port1 = await server1.start()
+        async with ClientSession(cookie_jar=jar) as http:
+            async with http.post(
+                f"http://127.0.0.1:{port1}/login",
+                data={"username": "admin", "password": "pw"},
+            ) as r:
+                assert r.status == 200
+        await server1.stop()
+
+        server2 = BlackboxServer(cfg)
+        port2 = await server2.start()
+        try:
+            async with ClientSession(cookie_jar=jar) as http:
+                async with http.get(f"http://127.0.0.1:{port2}/", allow_redirects=False) as r:
+                    assert r.status == 200
+        finally:
+            await server2.stop()
+
+    asyncio.run(_run())
+
+
 def test_device_api_recordings_isolation(tmp_path: Path) -> None:
     from blackboxmic.config import AuthConfig
 
@@ -370,6 +448,45 @@ def test_device_api_recordings_isolation(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        server=ServerConfig(host="127.0.0.1", port=0),
+        storage=StorageConfig(
+            recordings_dir=tmp_path / "rec",
+            db_path=tmp_path / "test.db",
+        ),
+        panel=PanelConfig(
+            enabled=True,
+            admin_username="admin",
+            admin_password="pw",
+            session_secret="",
+        ),
+    )
+
+    async def _run() -> None:
+        jar = CookieJar(unsafe=True)
+        server1 = BlackboxServer(cfg)
+        port1 = await server1.start()
+        async with ClientSession(cookie_jar=jar) as http:
+            async with http.post(
+                f"http://127.0.0.1:{port1}/login",
+                data={"username": "admin", "password": "pw"},
+            ) as r:
+                assert r.status == 200
+        await server1.stop()
+
+        server2 = BlackboxServer(cfg)
+        port2 = await server2.start()
+        try:
+            async with ClientSession(cookie_jar=jar) as http:
+                async with http.get(f"http://127.0.0.1:{port2}/", allow_redirects=False) as r:
+                    assert r.status == 200
+        finally:
+            await server2.stop()
+
+    asyncio.run(_run())
+
+
 def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
 
@@ -428,5 +545,44 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
                     assert f"/panel/recordings/{rec_rel}" not in await r.text()
         finally:
             await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
+    cfg = AppConfig(
+        server=ServerConfig(host="127.0.0.1", port=0),
+        storage=StorageConfig(
+            recordings_dir=tmp_path / "rec",
+            db_path=tmp_path / "test.db",
+        ),
+        panel=PanelConfig(
+            enabled=True,
+            admin_username="admin",
+            admin_password="pw",
+            session_secret="",
+        ),
+    )
+
+    async def _run() -> None:
+        jar = CookieJar(unsafe=True)
+        server1 = BlackboxServer(cfg)
+        port1 = await server1.start()
+        async with ClientSession(cookie_jar=jar) as http:
+            async with http.post(
+                f"http://127.0.0.1:{port1}/login",
+                data={"username": "admin", "password": "pw"},
+            ) as r:
+                assert r.status == 200
+        await server1.stop()
+
+        server2 = BlackboxServer(cfg)
+        port2 = await server2.start()
+        try:
+            async with ClientSession(cookie_jar=jar) as http:
+                async with http.get(f"http://127.0.0.1:{port2}/", allow_redirects=False) as r:
+                    assert r.status == 200
+        finally:
+            await server2.stop()
 
     asyncio.run(_run())

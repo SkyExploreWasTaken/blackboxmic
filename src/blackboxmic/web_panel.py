@@ -9,6 +9,7 @@ import html
 import io
 import json
 from pathlib import Path
+import secrets
 import time
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -229,6 +230,17 @@ class WebPanel:
         self.config = config
         self.db = db
         self.server = server
+        self._session_secret = self._resolve_session_secret()
+
+    def _resolve_session_secret(self) -> str:
+        if self.config.panel.session_secret:
+            return self.config.panel.session_secret
+        stored = self.db.get_setting("panel_session_secret")
+        if stored:
+            return stored
+        generated = secrets.token_hex(32)
+        self.db.set_setting("panel_session_secret", generated)
+        return generated
 
     def register_routes(self, app: web.Application) -> None:
         app.router.add_get("/favicon.svg", self.handle_favicon)
@@ -263,7 +275,7 @@ class WebPanel:
     def _current_user(self, request: web.Request) -> str | None:
         return _verify_session(
             request.cookies.get(_COOKIE_NAME),
-            self.config.panel.session_secret,
+            self._session_secret,
         )
 
     def _authenticate_device_headers(self, request: web.Request) -> str | None:
@@ -340,7 +352,7 @@ class WebPanel:
             resp = web.HTTPFound("/")
             resp.set_cookie(
                 _COOKIE_NAME,
-                _sign_session(user, self.config.panel.session_secret),
+                _sign_session(user, self._session_secret),
                 httponly=True,
                 samesite="Lax",
                 max_age=_SESSION_TTL_SECONDS,
