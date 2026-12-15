@@ -1387,7 +1387,7 @@ class WebPanel:
             <div class="row">
               <span class="badge badge-ok">v{html.escape(__version__)}</span>
               <span class="badge">{html.escape(COMPAT_KEY)}</span>
-              <span class="badge">MIT License</span>
+              <span class="badge">GNU GPLv3</span>
             </div>
           </div>
           <div class="row" style="margin-top:14px">

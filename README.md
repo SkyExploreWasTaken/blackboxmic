@@ -35,3 +35,7 @@ Run tests:
 ```bash
 .venv/bin/pytest
 ```
+
+## License
+
+Licensed under the [GNU General Public License v3.0](LICENSE).

@@ -7,7 +7,7 @@ name = "blackboxmic"
 version = "1.0.4"
 description = "Device-loss/destroy-proof audio streaming server for continuous remote recording."
 readme = "README.md"
-license = "MIT"
+license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
 dependencies = [
     "aiohttp>=3.10",
