@@ -241,6 +241,11 @@ def _base_html(title: str, body: str) -> str:
     overflow-y: auto; background: var(--bg); border: 1px solid var(--border);
     border-radius: 8px; font-size: 13px; white-space: pre-wrap; line-height: 1.45;
   }}
+  .btn-active {{
+    background: var(--accent); color: var(--accent-fg); border-color: rgba(255, 255, 255, 0.35);
+  }}
+  #bbmMain {{ transition: opacity 0.12s ease; }}
+  #bbmMain.loading {{ opacity: 0.65; }}
 </style>
 <script>
   (function() {{
@@ -255,6 +260,90 @@ def _base_html(title: str, body: str) -> str:
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('bbm_theme', next);
   }}
+  async function bbmSwap(url, fetchOpts, pushUrl) {{
+    const mainEl = document.getElementById('bbmMain');
+    if (mainEl) mainEl.classList.add('loading');
+    try {{
+      const resp = await fetch(url, Object.assign({{ credentials: 'same-origin' }}, fetchOpts || {{}}));
+      if (!resp.ok) {{ window.location.href = url; return; }}
+      const text = await resp.text();
+      const doc = new DOMParser().parseFromString(text, 'text/html');
+      const newHeader = doc.getElementById('bbmHeader');
+      const newMain = doc.getElementById('bbmMain');
+      if (!newMain) {{ window.location.href = resp.url || url; return; }}
+      const apply = () => {{
+        const curHeader = document.getElementById('bbmHeader');
+        if (curHeader && newHeader) curHeader.replaceWith(newHeader);
+        if (mainEl) mainEl.replaceWith(newMain);
+        document.title = doc.title;
+      }};
+      if (document.startViewTransition) {{
+        document.startViewTransition(apply);
+      }} else {{
+        apply();
+      }}
+      if (pushUrl) history.pushState({{}}, '', resp.url || url);
+    }} catch (_) {{
+      window.location.href = url;
+    }} finally {{
+      const m = document.getElementById('bbmMain');
+      if (m) m.classList.remove('loading');
+    }}
+  }}
+  document.addEventListener('click', (e) => {{
+    const a = e.target.closest('a');
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.hasAttribute('download') || a.target === '_blank') return;
+    const href = a.getAttribute('href');
+    if (!href || !href.startsWith('/') || href.startsWith('/panel/recordings/')) return;
+    e.preventDefault();
+    bbmSwap(href, null, true);
+  }});
+  document.addEventListener('submit', (e) => {{
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    const action = form.getAttribute('action') || window.location.pathname;
+    if (action === '/login' || action === '/logout') return;
+    e.preventDefault();
+    const method = (form.method || 'GET').toUpperCase();
+    const fd = new FormData(form);
+    if (method === 'GET') {{
+      const qs = new URLSearchParams(fd).toString();
+      const target = qs ? action + '?' + qs : action;
+      bbmSwap(target, null, true);
+    }} else {{
+      const body = new URLSearchParams(fd);
+      bbmSwap(action, {{ method: 'POST', body: body }}, true);
+    }}
+  }});
+  window.addEventListener('popstate', () => bbmSwap(window.location.href, null, false));
+  setInterval(async () => {{
+    const active = document.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
+    if (Array.from(document.querySelectorAll('audio')).some((a) => !a.paused)) return;
+    const path = window.location.pathname;
+    if (path === '/panel/transcriber/logs') {{
+      bbmSwap(window.location.href, null, false);
+      return;
+    }}
+    if (path === '/' && (document.getElementById('trState') || document.getElementById('pairCard'))) {{
+      try {{
+        const r = await fetch('/panel/state', {{ credentials: 'same-origin' }});
+        if (!r.ok) return;
+        const s = await r.json();
+        const badge = document.getElementById('trState');
+        const q = document.getElementById('trQueue');
+        if (q && s.transcriber) q.textContent = s.transcriber.queue_size;
+        if (badge && s.transcriber && badge.textContent !== s.transcriber.state) {{
+          bbmSwap(window.location.href, null, false);
+        }}
+        const pairCard = document.getElementById('pairCard');
+        if (pairCard && pairCard.dataset.devices && Number(pairCard.dataset.devices) !== s.device_count) {{
+          bbmSwap('/', null, true);
+        }}
+      }} catch (_) {{}}
+    }}
+  }}, 3500);
 </script>
 </head>
 <body>
@@ -288,6 +377,31 @@ class WebPanel:
         generated = secrets.token_hex(32)
         self.db.set_setting("panel_session_secret", generated)
         return generated
+
+    def _panel_header(self, active: str) -> str:
+        def nav_cls(name: str) -> str:
+            return "btn btn-sm" if active == name else "btn btn-secondary btn-sm"
+
+        return f"""
+        <header id="bbmHeader">
+          <div>
+            <h1><a href="/" style="color:inherit;text-decoration:none">BlackboxMic</a></h1>
+            <div class="muted">Server v{html.escape(__version__)} ({html.escape(COMPAT_KEY)})</div>
+          </div>
+          <div class="row">
+            <a class="{nav_cls('dashboard')}" href="/">Dashboard</a>
+            <a class="{nav_cls('admin')}" href="/panel/admin">Admin</a>
+            <a class="{nav_cls('logs')}" href="/panel/transcriber/logs">Logs</a>
+            <form method="post" action="/panel/pair">
+              <button class="btn btn-secondary btn-sm" type="submit">Pair Device</button>
+            </form>
+            <button class="btn btn-secondary btn-sm" type="button" onclick="toggleTheme()">Theme</button>
+            <form method="post" action="/logout">
+              <button class="btn btn-secondary btn-sm" type="submit">Logout</button>
+            </form>
+          </div>
+        </header>
+        """
 
     def register_routes(self, app: web.Application) -> None:
         app.router.add_get("/favicon.svg", self.handle_favicon)
@@ -440,7 +554,7 @@ class WebPanel:
             qr_payload = json.dumps({"url": self.config.panel.public_ws_url, "code": pair_code})
             svg = _qr_svg(qr_payload)
             pair_html = f"""
-            <div class="card">
+            <div class="card" id="pairCard" data-devices="{len(devices)}">
               <div class="row" style="justify-content:space-between">
                 <h3>Pair New Device</h3>
                 <a class="btn btn-secondary btn-sm" href="/">Close</a>
@@ -455,20 +569,6 @@ class WebPanel:
                 </div>
               </div>
             </div>
-            """
-            # Auto-reload when a new device pairs so it appears immediately.
-            auto_refresh_script = f"""
-            <script>
-              const initialDevices = {len(devices)};
-              setInterval(async () => {{
-                try {{
-                  const r = await fetch('/panel/state');
-                  if (!r.ok) return;
-                  const s = await r.json();
-                  if (s.device_count !== initialDevices) window.location.href = '/';
-                }} catch (_) {{}}
-              }}, 2500);
-            </script>
             """
 
         # Live Recordings section (Pause / Resume / Force Stop only)
@@ -690,45 +790,12 @@ class WebPanel:
               {last_done}
             </div>
             """
-            if not auto_refresh_script:
-                auto_refresh_script = """
-                <script>
-                  setInterval(async () => {
-                    try {
-                      const r = await fetch('/panel/state');
-                      if (!r.ok) return;
-                      const s = await r.json();
-                      const t = s.transcriber;
-                      if (!t) return;
-                      const badge = document.getElementById('trState');
-                      if (badge && badge.textContent !== t.state) window.location.reload();
-                      const q = document.getElementById('trQueue');
-                      if (q) q.textContent = t.queue_size;
-                    } catch (_) {}
-                  }, 3000);
-                </script>
-                """
         else:
             tr_card_html = '<div class="card"><h2>Transcription Worker</h2><p class="muted">Disabled in config.toml.</p></div>'
 
         body = f"""
-        <header>
-          <div>
-            <h1>BlackboxMic</h1>
-            <div class="muted">Hardware-bound audio streaming &amp; device manager · Server v{html.escape(__version__)} ({html.escape(COMPAT_KEY)})</div>
-          </div>
-          <div class="row">
-            <a class="btn btn-secondary" href="/">Refresh</a>
-            <a class="btn btn-secondary" href="/panel/admin">Admin</a>
-            <form method="post" action="/panel/pair">
-              <button class="btn" type="submit">Pair New Device</button>
-            </form>
-            <button class="btn btn-secondary" type="button" onclick="toggleTheme()">Theme</button>
-            <form method="post" action="/logout">
-              <button class="btn btn-secondary" type="submit">Logout</button>
-            </form>
-          </div>
-        </header>
+        {self._panel_header('dashboard')}
+        <main id="bbmMain">
         {banner_html}
         {pair_html}
         <div class="card">
@@ -744,7 +811,7 @@ class WebPanel:
           <h2>Recent Recordings</h2>
           {rec_html}
         </div>
-        {auto_refresh_script}
+        </main>
         """
         return web.Response(text=_base_html("BlackboxMic Panel", body), content_type="text/html")
 
@@ -796,23 +863,16 @@ class WebPanel:
             else ""
         )
         body = f"""
-        <header>
-          <div>
-            <h1>Transcription Worker Logs</h1>
+        {self._panel_header('logs')}
+        <main id="bbmMain">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h2 style="margin:0">Transcription Worker Logs</h2>
             <div class="muted">State: <b>{html.escape(state)}</b> · Queued: <b>{status.get('queue_size', 0)}</b>{cur}</div>
           </div>
-          <div class="row">
-            <a class="btn btn-secondary" href="/panel/transcriber/logs">Refresh</a>
-            <a class="btn btn-secondary" href="/">Back to Dashboard</a>
-            <button class="btn btn-secondary" type="button" onclick="toggleTheme()">Theme</button>
-          </div>
-        </header>
-        <div class="card">
-          <pre class="mono" style="margin:0;white-space:pre-wrap;font-size:13px;line-height:1.45;max-height:70vh;overflow-y:auto">{html.escape(logs_text)}</pre>
+          <pre class="mono" style="margin:0;white-space:pre-wrap;font-size:13px;line-height:1.45;max-height:68vh;overflow-y:auto">{html.escape(logs_text)}</pre>
         </div>
-        <script>
-          setTimeout(() => window.location.reload(), 4000);
-        </script>
+        </main>
         """
         return web.Response(
             text=_base_html("BlackboxMic - Transcription Logs", body),
@@ -938,22 +998,11 @@ class WebPanel:
             )
 
         body = f"""
-        <header>
-          <div>
-            <h1>Recording Details</h1>
-            <div class="muted mono">{html.escape(rel_path)}</div>
-          </div>
-          <div class="row">
-            <a class="btn btn-secondary" href="/">Back to Dashboard</a>
-            <button class="btn btn-secondary" type="button" onclick="toggleTheme()">Theme</button>
-            <form method="post" action="/logout">
-              <button class="btn btn-secondary" type="submit">Logout</button>
-            </form>
-          </div>
-        </header>
-
+        {self._panel_header('recording')}
+        <main id="bbmMain">
         <div class="card">
-          <h2>Info &amp; Playback</h2>
+          <h2>Recording Details</h2>
+          <div class="muted mono" style="margin-bottom:8px">{html.escape(rel_path)}</div>
           <p class="muted">Device: <b>{html.escape(dev_label)}</b> · Size: <span class="mono">{size_kb} KB</span> · Modified: <span class="mono">{html.escape(mtime)}</span></p>
           <div class="row" style="margin:12px 0">
             <audio controls src="{html.escape(url_path)}" style="max-width:420px;width:100%"></audio>
@@ -976,6 +1025,7 @@ class WebPanel:
           <div>{tr_status_html}</div>
           {tr_body_html}
         </div>
+        </main>
         """
         return web.Response(text=_base_html(f"Recording - {rel_path}", body), content_type="text/html")
 
@@ -1052,19 +1102,8 @@ class WebPanel:
         )
 
         body = f"""
-        <header>
-          <div>
-            <h1>Admin Settings</h1>
-            <div class="muted">Server v{html.escape(__version__)} ({html.escape(COMPAT_KEY)})</div>
-          </div>
-          <div class="row">
-            <a class="btn btn-secondary" href="/">Back to Dashboard</a>
-            <button class="btn btn-secondary" type="button" onclick="toggleTheme()">Theme</button>
-            <form method="post" action="/logout">
-              <button class="btn btn-secondary" type="submit">Logout</button>
-            </form>
-          </div>
-        </header>
+        {self._panel_header('admin')}
+        <main id="bbmMain">
         {banner_html}
         <div class="card">
           <div class="row" style="justify-content:space-between">
@@ -1110,6 +1149,7 @@ class WebPanel:
             <button class="btn btn-secondary" type="submit">Change Password</button>
           </form>
         </div>
+        </main>
         """
         return web.Response(text=_base_html("BlackboxMic - Admin", body), content_type="text/html")
 
