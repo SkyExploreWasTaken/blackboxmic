@@ -94,6 +94,13 @@ _PANEL_CSS = """
     --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 12px 32px rgba(76, 79, 105, 0.10);
     --glow-1: rgba(114, 135, 253, 0.24);
     --glow-2: rgba(136, 57, 239, 0.14);
+    --bg-tint: rgba(239, 241, 245, 0.30);
+    --bg-image: url("https://lcdn.skyexplorewt.net/assets/pictures/serj-sakharovskiy-zAPdG0xERpw-unsplash.jpg");
+  }
+  @media (orientation: portrait) {
+    :root {
+      --bg-image: url("https://lcdn.skyexplorewt.net/assets/pictures/arphy-wuv1yZDZ2n8-unsplash.jpg");
+    }
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="latte"]) {
@@ -113,6 +120,7 @@ _PANEL_CSS = """
       --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 16px 40px rgba(0, 0, 0, 0.36);
       --glow-1: rgba(183, 189, 248, 0.20);
       --glow-2: rgba(138, 173, 244, 0.15);
+      --bg-tint: rgba(24, 26, 38, 0.44);
     }
   }
   :root[data-theme="macchiato"] {
@@ -132,6 +140,7 @@ _PANEL_CSS = """
     --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 16px 40px rgba(0, 0, 0, 0.36);
     --glow-1: rgba(183, 189, 248, 0.20);
     --glow-2: rgba(138, 173, 244, 0.15);
+    --bg-tint: rgba(24, 26, 38, 0.44);
   }
   * { box-sizing: border-box; }
   body {
@@ -140,8 +149,13 @@ _PANEL_CSS = """
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
     background-color: var(--bg);
     background-image:
+      linear-gradient(var(--bg-tint), var(--bg-tint)),
       radial-gradient(60% 50% at 12% 8%, var(--glow-1), transparent 70%),
-      radial-gradient(55% 45% at 88% 14%, var(--glow-2), transparent 70%);
+      radial-gradient(55% 45% at 88% 14%, var(--glow-2), transparent 70%),
+      var(--bg-image);
+    background-size: cover;
+    background-position: center;
+    background-attachment: fixed;
     color: var(--text);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
@@ -247,7 +261,7 @@ def _base_html(title: str, body: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="/panel/style.css?v=4">
+<link rel="stylesheet" href="/panel/style.css?v=5">
 <title>{html.escape(title)}</title>
 <script>
   (function() {{
