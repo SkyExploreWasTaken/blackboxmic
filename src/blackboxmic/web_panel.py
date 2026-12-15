@@ -160,7 +160,7 @@ _PANEL_CSS = """
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
-  .container { max-width: 1060px; margin: 0 auto; padding: 20px 16px 40px; }
+  .container { width: 100%; max-width: min(1600px, 94vw); margin: 0 auto; padding: 20px 24px 40px; }
   header {
     position: sticky; top: 12px; z-index: 10;
     display: flex; align-items: center; justify-content: space-between;
@@ -261,7 +261,7 @@ def _base_html(title: str, body: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="/panel/style.css?v=5">
+<link rel="stylesheet" href="/panel/style.css?v=6">
 <title>{html.escape(title)}</title>
 <script>
   (function() {{
