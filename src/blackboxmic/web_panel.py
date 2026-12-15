@@ -253,6 +253,7 @@ class WebPanel:
         app.router.add_get("/panel/state", self.handle_panel_state)
         app.router.add_get("/panel/admin", self.handle_admin_page)
         app.router.add_post("/panel/transcription", self.handle_panel_transcription_settings)
+        app.router.add_post("/panel/transcription/retranscribe-all", self.handle_panel_retranscribe_all)
         app.router.add_get("/panel/transcriber/logs", self.handle_transcriber_logs)
         app.router.add_post("/panel/devices/{device_id}/rename", self.handle_panel_rename)
         app.router.add_post("/panel/devices/{device_id}/reset", self.handle_panel_reset)
@@ -1024,6 +1025,9 @@ class WebPanel:
             </div>
             <button class="btn" type="submit">Save Transcription Settings</button>
           </form>
+          <form method="post" action="/panel/transcription/retranscribe-all" style="margin-top:12px">
+            <button class="btn btn-secondary" type="submit">Re-transcribe All Recordings (keeps old text on failure)</button>
+          </form>
         </div>
 
         <div class="card">
@@ -1057,6 +1061,18 @@ class WebPanel:
         return await self.handle_admin_page(
             request,
             banner_msg=f"Transcription settings saved (provider: <b>{html.escape(provider)}</b>).",
+        )
+
+    async def handle_panel_retranscribe_all(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        if self.server is None or not self.server.transcriber.enabled:
+            return await self.handle_admin_page(request, banner_msg="Transcription is disabled.")
+        self.db.mark_all_transcripts_pending()
+        count = self.server.transcriber.enqueue_missing()
+        return await self.handle_admin_page(
+            request,
+            banner_msg=f"Queued <b>{count}</b> recording(s) for re-transcription.",
         )
 
     async def handle_panel_change_password(self, request: web.Request) -> web.Response:

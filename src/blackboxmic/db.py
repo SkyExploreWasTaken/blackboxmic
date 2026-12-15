@@ -366,25 +366,47 @@ class Database:
     ) -> None:
         now_iso = datetime.now(timezone.utc).isoformat()
         with self._conn:
-            self._conn.execute(
-                """
-                INSERT INTO transcripts (rel_path, language, text, status, error, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(rel_path) DO UPDATE SET
-                    language = excluded.language,
-                    text = excluded.text,
-                    status = excluded.status,
-                    error = excluded.error,
-                    updated_at = excluded.updated_at
-                """,
-                (rel_path, language, text, status, error, now_iso),
-            )
-            self._conn.execute("DELETE FROM transcripts_fts WHERE rel_path = ?", (rel_path,))
-            if text:
+            if status == "done":
                 self._conn.execute(
-                    "INSERT INTO transcripts_fts (rel_path, text) VALUES (?, ?)",
-                    (rel_path, text),
+                    """
+                    INSERT INTO transcripts (rel_path, language, text, status, error, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(rel_path) DO UPDATE SET
+                        language = excluded.language,
+                        text = excluded.text,
+                        status = excluded.status,
+                        error = excluded.error,
+                        updated_at = excluded.updated_at
+                    """,
+                    (rel_path, language, text, status, error, now_iso),
                 )
+                self._conn.execute("DELETE FROM transcripts_fts WHERE rel_path = ?", (rel_path,))
+                if text:
+                    self._conn.execute(
+                        "INSERT INTO transcripts_fts (rel_path, text) VALUES (?, ?)",
+                        (rel_path, text),
+                    )
+            else:
+                # Preserve any previous completed text/language if re-transcription is queued or fails.
+                self._conn.execute(
+                    """
+                    INSERT INTO transcripts (rel_path, language, text, status, error, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(rel_path) DO UPDATE SET
+                        status = excluded.status,
+                        error = excluded.error,
+                        updated_at = excluded.updated_at
+                    """,
+                    (rel_path, language, text, status, error, now_iso),
+                )
+
+    def mark_all_transcripts_pending(self) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._conn:
+            self._conn.execute(
+                "UPDATE transcripts SET status = 'pending', error = '', updated_at = ?",
+                (now_iso,),
+            )
 
     def get_transcribed_paths(self) -> set[str]:
         rows = self._conn.execute(

@@ -523,6 +523,16 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
             assert tr.language == "fr"
             assert "BlackboxMic" in tr.text
 
+            # Failed re-transcription must preserve existing text and language
+            server.db.set_transcript(rec_rel, status="error", error="boom")
+            tr_after_err = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr_after_err is not None
+            assert tr_after_err.status == "error"
+            assert tr_after_err.language == "fr"
+            assert "BlackboxMic" in tr_after_err.text
+            # Restore done for subsequent FTS check
+            server.db.set_transcript(rec_rel, status="done", language="fr", text=tr.text)
+
             async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as http:
                 await http.post(f"{base}/login", data={"username": "admin", "password": "pw"})
                 async with http.get(f"{base}/?q=Bonjour") as r:
