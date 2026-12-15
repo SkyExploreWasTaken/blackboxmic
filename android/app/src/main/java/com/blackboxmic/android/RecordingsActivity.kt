@@ -139,6 +139,10 @@ class RecordingsActivity : AppCompatActivity() {
             val relPath = item.getString("rel_path")
             val sizeKb = maxOf(1L, item.optLong("size", 0L) / 1024L)
             val desc = item.optString("description", "")
+            val trStatus = item.optString("transcript_status", "")
+            val trLang = item.optString("transcript_language", "")
+            val trText = item.optString("transcript_text", "")
+            val trErr = item.optString("transcript_error", "")
 
             val card = MaterialCardView(this).apply {
                 val lp = LinearLayout.LayoutParams(
@@ -203,28 +207,21 @@ class RecordingsActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
             }
 
-            val playBtn = MaterialButton(this).apply {
-                iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
-                iconPadding = 12
-                setOnClickListener {
-                    if (playingPath == relPath && mediaPlayer != null) {
-                        togglePlayPause(relPath)
-                    } else {
-                        playRecording(baseUrl, deviceId, token, relPath)
-                    }
+            val playBtn = makeIconButton(R.drawable.ic_play_arrow, getString(R.string.btn_play)) {
+                if (playingPath == relPath && mediaPlayer != null) {
+                    togglePlayPause(relPath)
+                } else {
+                    playRecording(baseUrl, deviceId, token, relPath)
                 }
             }
-            val descBtn = Button(this).apply {
-                text = getString(R.string.btn_describe)
-                setOnClickListener {
-                    promptDescription(baseUrl, deviceId, token, relPath, desc)
-                }
+            val transcriptBtn = makeIconButton(R.drawable.ic_description, "Transcription") {
+                showTranscriptDialog(relPath, trStatus, trLang, trText, trErr)
             }
-            val delBtn = Button(this).apply {
-                text = getString(R.string.btn_delete)
-                setOnClickListener {
-                    confirmDelete(baseUrl, deviceId, token, relPath)
-                }
+            val descBtn = makeIconButton(R.drawable.ic_edit, getString(R.string.btn_describe)) {
+                promptDescription(baseUrl, deviceId, token, relPath, desc)
+            }
+            val delBtn = makeIconButton(R.drawable.ic_delete, getString(R.string.btn_delete)) {
+                confirmDelete(baseUrl, deviceId, token, relPath)
             }
 
             val playerViews = CardPlayerViews(playBtn, playerBar, seekBar, timeText)
@@ -232,6 +229,7 @@ class RecordingsActivity : AppCompatActivity() {
             syncPlayerViews(relPath)
 
             row.addView(playBtn)
+            row.addView(transcriptBtn)
             row.addView(descBtn)
             row.addView(delBtn)
             col.addView(playerBar)
@@ -239,6 +237,62 @@ class RecordingsActivity : AppCompatActivity() {
             card.addView(col)
             binding.recordingsContainer.addView(card)
         }
+    }
+
+    private fun makeIconButton(
+        iconRes: Int,
+        desc: String,
+        onClick: () -> Unit,
+    ): MaterialButton {
+        return MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = ""
+            setIconResource(iconRes)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+            iconPadding = 0
+            insetTop = 0
+            insetBottom = 0
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(24, 14, 24, 14)
+            contentDescription = desc
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = 16
+            }
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun showTranscriptDialog(
+        relPath: String,
+        status: String,
+        language: String,
+        text: String,
+        error: String,
+    ) {
+        val header = buildString {
+            append(relPath)
+            if (status.isNotBlank()) append("\nStatus: $status")
+            if (language.isNotBlank()) append(" [$language]")
+        }
+        val body = when {
+            text.isNotBlank() -> text
+            error.isNotBlank() -> "Error: $error"
+            status.isNotBlank() -> "Transcription is $status."
+            else -> "No transcription available yet."
+        }
+        val tv = TextView(this).apply {
+            this.text = "$header\n\n$body"
+            setTextIsSelectable(true)
+            setPadding(48, 24, 48, 12)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Transcription")
+            .setView(tv)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun formatMs(ms: Int): String {
@@ -254,7 +308,7 @@ class RecordingsActivity : AppCompatActivity() {
         val isPlaying = isActive && runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false)
         views.playerBar.visibility = if (isActive) View.VISIBLE else View.GONE
         views.playBtn.setIconResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
-        views.playBtn.text = getString(if (isPlaying) R.string.btn_pause else R.string.btn_play)
+        views.playBtn.contentDescription = getString(if (isPlaying) R.string.btn_pause else R.string.btn_play)
         if (isActive) {
             val mp = mediaPlayer!!
             val pos = runCatching { mp.currentPosition }.getOrDefault(0)

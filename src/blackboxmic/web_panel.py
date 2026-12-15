@@ -1544,17 +1544,24 @@ class WebPanel:
         if device_id is None:
             return web.json_response({"error": "Unauthorized"}, status=401)
         items = self._recent_recordings(limit=100, device_id=device_id)
-        descriptions = self.db.get_recording_descriptions([rel for rel, _ in items])
+        rels = [rel for rel, _ in items]
+        descriptions = self.db.get_recording_descriptions(rels)
+        transcripts = self.db.get_transcripts(rels)
         root = self.config.storage.recordings_dir
         recordings = []
         for rel, size in items:
             mtime = datetime.fromtimestamp((root / rel).stat().st_mtime, tz=timezone.utc).isoformat()
+            tr = transcripts.get(rel)
             recordings.append(
                 {
                     "rel_path": rel,
                     "size": size,
                     "description": descriptions.get(rel, ""),
                     "modified_at": mtime,
+                    "transcript_status": tr.status if tr else "",
+                    "transcript_language": tr.language if tr else "",
+                    "transcript_text": tr.text if tr else "",
+                    "transcript_error": tr.error if tr else "",
                 }
             )
         return web.json_response({"device_id": device_id, "recordings": recordings})
