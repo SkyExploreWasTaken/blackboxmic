@@ -540,7 +540,13 @@ class WebPanel:
             elif tr.status in ("queued", "running"):
                 tr_html = f'<a href="{html.escape(detail_path)}" style="text-decoration:none"><span class="badge badge-warn">{html.escape(tr.status)}</span></a>'
             elif tr.status == "error":
-                tr_html = f'<a href="{html.escape(detail_path)}" style="text-decoration:none" title="{html.escape(tr.error)}"><span class="badge badge-danger">error</span></a>'
+                err_short = tr.error[:70].rstrip() + "…" if len(tr.error) > 70 else tr.error
+                tr_html = (
+                    f'<a href="{html.escape(detail_path)}" style="text-decoration:none;color:inherit" title="{html.escape(tr.error)}">'
+                    f'<span class="badge badge-danger">error</span>'
+                    f'<div class="tr-preview">{html.escape(err_short)}</div>'
+                    f'</a>'
+                )
             else:
                 lang_badge = (
                     f'<span class="badge badge-ok">{html.escape(tr.language)}</span> '
