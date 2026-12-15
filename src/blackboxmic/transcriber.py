@@ -23,7 +23,10 @@ from blackboxmic.db import Database
 
 logger = logging.getLogger("blackboxmic.transcriber")
 
-_RETRY_IN_RE = re.compile(r"try again in\s+(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?", re.IGNORECASE)
+_RETRY_IN_RE = re.compile(
+    r"(?:try again|retry)\s+in\s+(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?",
+    re.IGNORECASE,
+)
 _REPEATED_TAIL_RE = re.compile(r"(?:\b(\S+)\b)(?:\s+\1){8,}.*$", re.DOTALL)
 
 
@@ -48,7 +51,7 @@ class TransientProviderError(RuntimeError):
         self.retry_after_seconds = retry_after_seconds
 
 
-def _parse_retry_after(header_val: str | None, body: str) -> int:
+def _parse_retry_after(header_val: str | None, body: str, *, default_seconds: int = 600) -> int:
     if header_val:
         try:
             return max(30, int(float(header_val)))
@@ -61,7 +64,7 @@ def _parse_retry_after(header_val: str | None, body: str) -> int:
         total = int(mins * 60 + secs)
         if total > 0:
             return max(30, total + 5)
-    return 600
+    return default_seconds
 
 
 class _MemoryLogHandler(logging.Handler):
@@ -394,7 +397,9 @@ class TranscriptionWorker:
                     if up_resp.status == 503:
                         raise TransientProviderError(f"Gemini upload HTTP 503: {up_body[:200]}", 45)
                     if up_resp.status == 429:
-                        wait_s = _parse_retry_after(up_resp.headers.get("Retry-After"), up_body)
+                        wait_s = _parse_retry_after(
+                            up_resp.headers.get("Retry-After"), up_body, default_seconds=65
+                        )
                         raise GroqRateLimitError(f"Gemini upload HTTP 429: {up_body[:200]}", wait_s)
                     if up_resp.status not in (200, 201):
                         raise RuntimeError(f"Gemini upload HTTP {up_resp.status}: {up_body[:200]}")
@@ -418,7 +423,9 @@ class TranscriptionWorker:
                         retry_after_seconds=45,
                     )
                 if resp.status == 429:
-                    wait_s = _parse_retry_after(resp.headers.get("Retry-After"), body)
+                    wait_s = _parse_retry_after(
+                        resp.headers.get("Retry-After"), body, default_seconds=65
+                    )
                     raise GroqRateLimitError(
                         f"Gemini API HTTP 429: {body[:200]}",
                         retry_after_seconds=wait_s,
