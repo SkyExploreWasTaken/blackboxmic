@@ -98,13 +98,9 @@ _PANEL_CSS = """
     --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 12px 32px rgba(76, 79, 105, 0.10);
     --glow-1: rgba(114, 135, 253, 0.24);
     --glow-2: rgba(136, 57, 239, 0.14);
-    --bg-tint: rgba(239, 241, 245, 0.30);
-    --bg-image: url("https://lcdn.skyexplorewt.net/assets/pictures/serj-sakharovskiy-zAPdG0xERpw-unsplash.jpg");
-  }
-  @media (orientation: portrait) {
-    :root {
-      --bg-image: url("https://lcdn.skyexplorewt.net/assets/pictures/arphy-wuv1yZDZ2n8-unsplash.jpg");
-    }
+    --bg-tint: transparent;
+    --bg-image: none;
+    --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="latte"]) {
@@ -124,7 +120,6 @@ _PANEL_CSS = """
       --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 16px 40px rgba(0, 0, 0, 0.36);
       --glow-1: rgba(183, 189, 248, 0.20);
       --glow-2: rgba(138, 173, 244, 0.15);
-      --bg-tint: rgba(24, 26, 38, 0.44);
     }
   }
   :root[data-theme="macchiato"] {
@@ -144,13 +139,12 @@ _PANEL_CSS = """
     --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 16px 40px rgba(0, 0, 0, 0.36);
     --glow-1: rgba(183, 189, 248, 0.20);
     --glow-2: rgba(138, 173, 244, 0.15);
-    --bg-tint: rgba(24, 26, 38, 0.44);
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     min-height: 100vh;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+    font-family: var(--font-family);
     background-color: var(--bg);
     background-image:
       linear-gradient(var(--bg-tint), var(--bg-tint)),
@@ -258,14 +252,66 @@ _PANEL_CSS = """
 """
 
 
-def _base_html(title: str, body: str) -> str:
+def _sanitize_css_url(raw: str) -> str:
+    val = raw.strip()
+    if not val:
+        return ""
+    if not (val.startswith("https://") or val.startswith("http://") or val.startswith("/")):
+        return ""
+    if any(ch in val for ch in ('"', "'", "(", ")", ";", "<", ">", "\\", "\n", "\r")):
+        return ""
+    return val
+
+
+def _sanitize_font_family(raw: str) -> str:
+    val = raw.strip()
+    for ch in (";", "{", "}", "<", ">", "\n", "\r"):
+        val = val.replace(ch, "")
+    return val.strip()
+
+
+def _base_html(
+    title: str,
+    body: str,
+    *,
+    bg_landscape: str = "",
+    bg_portrait: str = "",
+    font_css_url: str = "",
+    font_family: str = "",
+) -> str:
+    bg_l = _sanitize_css_url(bg_landscape)
+    bg_p = _sanitize_css_url(bg_portrait)
+    f_url = _sanitize_css_url(font_css_url)
+    f_fam = _sanitize_font_family(font_family)
+    font_link = (
+        f'<link id="bbmCustomFont" rel="stylesheet" href="{html.escape(f_url)}">'
+        if f_url
+        else '<meta id="bbmCustomFont" name="bbm-font" content="">'
+    )
+    css_rules: list[str] = []
+    if f_fam:
+        css_rules.append(f":root {{ --font-family: {f_fam}, -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }}")
+    if bg_l or bg_p:
+        css_rules.append(":root { --bg-tint: rgba(239, 241, 245, 0.30); }")
+        css_rules.append(
+            "@media (prefers-color-scheme: dark) { :root:not([data-theme='latte']) { --bg-tint: rgba(24, 26, 38, 0.44); } }"
+        )
+        css_rules.append(":root[data-theme='macchiato'] { --bg-tint: rgba(24, 26, 38, 0.44); }")
+    if bg_l:
+        css_rules.append(f':root {{ --bg-image: url("{bg_l}"); }}')
+    if bg_p:
+        css_rules.append(f'@media (orientation: portrait) {{ :root {{ --bg-image: url("{bg_p}"); }} }}')
+    custom_style = f'<style id="bbmCustomTheme">{" ".join(css_rules)}</style>'
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="/panel/style.css?v=6">
+<link rel="stylesheet" href="/panel/style.css?v=7">
+{font_link}
+{custom_style}
 <title>{html.escape(title)}</title>
 <script>
   (function() {{
@@ -289,6 +335,12 @@ def _base_html(title: str, body: str) -> str:
     const curMain = document.getElementById('bbmMain');
     if (curHeader && newHeader) curHeader.replaceWith(newHeader);
     if (curMain) curMain.replaceWith(newMain);
+    const curFont = document.getElementById('bbmCustomFont');
+    const newFont = doc.getElementById('bbmCustomFont');
+    if (curFont && newFont && curFont.outerHTML !== newFont.outerHTML) curFont.replaceWith(newFont);
+    const curTheme = document.getElementById('bbmCustomTheme');
+    const newTheme = doc.getElementById('bbmCustomTheme');
+    if (curTheme && newTheme && curTheme.textContent !== newTheme.textContent) curTheme.replaceWith(newTheme);
     document.title = doc.title;
     return true;
   }}
@@ -416,6 +468,16 @@ class WebPanel:
         self.server = server
         self._session_secret = self._resolve_session_secret()
 
+    def _render_html(self, title: str, body: str) -> str:
+        return _base_html(
+            title,
+            body,
+            bg_landscape=self.db.get_setting("ui_bg_landscape") or "",
+            bg_portrait=self.db.get_setting("ui_bg_portrait") or "",
+            font_css_url=self.db.get_setting("ui_font_css_url") or "",
+            font_family=self.db.get_setting("ui_font_family") or "",
+        )
+
     def _resolve_session_secret(self) -> str:
         if self.config.panel.session_secret:
             return self.config.panel.session_secret
@@ -463,6 +525,7 @@ class WebPanel:
         app.router.add_post("/panel/pair", self.handle_create_pair)
         app.router.add_get("/panel/state", self.handle_panel_state)
         app.router.add_get("/panel/admin", self.handle_admin_page)
+        app.router.add_post("/panel/appearance", self.handle_panel_appearance)
         app.router.add_get("/panel/about", self.handle_about_page)
         app.router.add_post("/panel/transcription", self.handle_panel_transcription_settings)
         app.router.add_post("/panel/transcription/retranscribe-all", self.handle_panel_retranscribe_all)
@@ -536,6 +599,11 @@ class WebPanel:
             raise web.HTTPNotFound()
         err = request.query.get("err", "")
         err_html = f'<p style="color:var(--danger)">{html.escape(err)}</p>' if err else ""
+        bg_landscape = self.db.get_setting("ui_bg_landscape") or ""
+        bg_portrait = self.db.get_setting("ui_bg_portrait") or ""
+        font_css_url = self.db.get_setting("ui_font_css_url") or ""
+        font_family = self.db.get_setting("ui_font_family") or ""
+
         body = f"""
         <header>
           <div>
@@ -560,7 +628,7 @@ class WebPanel:
           </form>
         </div>
         """
-        return web.Response(text=_base_html("BlackboxMic - Sign In", body), content_type="text/html")
+        return web.Response(text=self._render_html("BlackboxMic - Sign In", body), content_type="text/html")
 
     async def handle_login_post(self, request: web.Request) -> web.Response:
         if not self.config.panel.enabled:
@@ -852,6 +920,11 @@ class WebPanel:
         else:
             tr_card_html = '<div class="card"><h2>Transcription Worker</h2><p class="muted">Disabled in config.toml.</p></div>'
 
+        bg_landscape = self.db.get_setting("ui_bg_landscape") or ""
+        bg_portrait = self.db.get_setting("ui_bg_portrait") or ""
+        font_css_url = self.db.get_setting("ui_font_css_url") or ""
+        font_family = self.db.get_setting("ui_font_family") or ""
+
         body = f"""
         {self._panel_header(active_nav)}
         <main id="bbmMain">
@@ -872,7 +945,7 @@ class WebPanel:
         </div>
         </main>
         """
-        return web.Response(text=_base_html("BlackboxMic Panel", body), content_type="text/html")
+        return web.Response(text=self._render_html("BlackboxMic Panel", body), content_type="text/html")
 
     def _recent_recordings(
         self,
@@ -921,6 +994,11 @@ class WebPanel:
             if status.get("current_file")
             else ""
         )
+        bg_landscape = self.db.get_setting("ui_bg_landscape") or ""
+        bg_portrait = self.db.get_setting("ui_bg_portrait") or ""
+        font_css_url = self.db.get_setting("ui_font_css_url") or ""
+        font_family = self.db.get_setting("ui_font_family") or ""
+
         body = f"""
         {self._panel_header('logs')}
         <main id="bbmMain">
@@ -934,7 +1012,7 @@ class WebPanel:
         </main>
         """
         return web.Response(
-            text=_base_html("BlackboxMic - Transcription Logs", body),
+            text=self._render_html("BlackboxMic - Transcription Logs", body),
             content_type="text/html",
         )
 
@@ -1057,6 +1135,11 @@ class WebPanel:
                 f'border-radius:10px;white-space:pre-wrap;line-height:1.6;font-size:15px">{html.escape(content)}</div>'
             )
 
+        bg_landscape = self.db.get_setting("ui_bg_landscape") or ""
+        bg_portrait = self.db.get_setting("ui_bg_portrait") or ""
+        font_css_url = self.db.get_setting("ui_font_css_url") or ""
+        font_family = self.db.get_setting("ui_font_family") or ""
+
         body = f"""
         {self._panel_header('recording')}
         <main id="bbmMain">
@@ -1087,7 +1170,7 @@ class WebPanel:
         </div>
         </main>
         """
-        return web.Response(text=_base_html(f"Recording - {rel_path}", body), content_type="text/html")
+        return web.Response(text=self._render_html(f"Recording - {rel_path}", body), content_type="text/html")
 
     def _serve_recording_file(self, target: Path) -> web.StreamResponse:
         if is_encrypted_file(target):
@@ -1161,6 +1244,11 @@ class WebPanel:
             else '<span class="badge badge-warn">Gemini: no key</span>'
         )
 
+        bg_landscape = self.db.get_setting("ui_bg_landscape") or ""
+        bg_portrait = self.db.get_setting("ui_bg_portrait") or ""
+        font_css_url = self.db.get_setting("ui_font_css_url") or ""
+        font_family = self.db.get_setting("ui_font_family") or ""
+
         body = f"""
         {self._panel_header('admin')}
         <main id="bbmMain">
@@ -1201,6 +1289,32 @@ class WebPanel:
         </div>
 
         <div class="card">
+          <h2>Appearance (Background &amp; Font)</h2>
+          <div class="muted" style="margin-bottom:12px">
+            Leave fields blank to use the built-in Catppuccin mesh and system font.
+          </div>
+          <form method="post" action="/panel/appearance">
+            <div class="row" style="margin-bottom:10px">
+              <label class="muted" style="flex:1;min-width:260px">Landscape background URL
+                <input type="text" name="ui_bg_landscape" value="{html.escape(bg_landscape)}" placeholder="https://.../landscape.jpg" style="width:100%;margin-top:4px">
+              </label>
+              <label class="muted" style="flex:1;min-width:260px">Portrait background URL
+                <input type="text" name="ui_bg_portrait" value="{html.escape(bg_portrait)}" placeholder="https://.../portrait.jpg" style="width:100%;margin-top:4px">
+              </label>
+            </div>
+            <div class="row" style="margin-bottom:12px">
+              <label class="muted" style="flex:1;min-width:260px">Custom font stylesheet URL
+                <input type="text" name="ui_font_css_url" value="{html.escape(font_css_url)}" placeholder="https://.../fonts.css" style="width:100%;margin-top:4px">
+              </label>
+              <label class="muted" style="flex:1;min-width:260px">Font family
+                <input type="text" name="ui_font_family" value="{html.escape(font_family)}" placeholder="&quot;SF Pro&quot;, &quot;SF Pro Text&quot;" style="width:100%;margin-top:4px">
+              </label>
+            </div>
+            <button class="btn" type="submit">Save Appearance</button>
+          </form>
+        </div>
+
+        <div class="card">
           <h2>Admin Password</h2>
           <form method="post" action="/panel/password" class="row">
             <input type="password" name="old_password" placeholder="Current password" required>
@@ -1211,7 +1325,17 @@ class WebPanel:
         </div>
         </main>
         """
-        return web.Response(text=_base_html("BlackboxMic - Admin", body), content_type="text/html")
+        return web.Response(text=self._render_html("BlackboxMic - Admin", body), content_type="text/html")
+
+    async def handle_panel_appearance(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+        form = await request.post()
+        self.db.set_setting("ui_bg_landscape", _sanitize_css_url(str(form.get("ui_bg_landscape", ""))))
+        self.db.set_setting("ui_bg_portrait", _sanitize_css_url(str(form.get("ui_bg_portrait", ""))))
+        self.db.set_setting("ui_font_css_url", _sanitize_css_url(str(form.get("ui_font_css_url", ""))))
+        self.db.set_setting("ui_font_family", _sanitize_font_family(str(form.get("ui_font_family", ""))))
+        return await self.handle_admin_page(request, banner_msg="Appearance settings saved.")
 
     async def handle_about_page(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
@@ -1240,6 +1364,11 @@ class WebPanel:
             f"<td class='muted'>{html.escape(role)}</td></tr>"
             for name, ver, lic, role in backend_deps
         )
+
+        bg_landscape = self.db.get_setting("ui_bg_landscape") or ""
+        bg_portrait = self.db.get_setting("ui_bg_portrait") or ""
+        font_css_url = self.db.get_setting("ui_font_css_url") or ""
+        font_family = self.db.get_setting("ui_font_family") or ""
 
         body = f"""
         {self._panel_header('about')}
@@ -1286,10 +1415,10 @@ class WebPanel:
                 <td class="muted">Automatic &amp; toggleable Latte (light) and Macchiato (dark) themes with Lavender accent</td>
               </tr>
               <tr>
-                <td><b>Wallpapers</b></td>
-                <td><a href="https://unsplash.com" target="_blank" rel="noopener" style="color:var(--accent)">Unsplash</a> via <code>lcdn.skyexplorewt.net</code></td>
-                <td><span class="badge">Unsplash License</span></td>
-                <td class="muted">Orientation-aware backgrounds: Serj Sakharovskiy (landscape) &amp; Arphy (portrait)</td>
+                <td><b>Background &amp; Fonts</b></td>
+                <td><code>Admin-configured CSS URLs</code></td>
+                <td><span class="badge">User-defined</span></td>
+                <td class="muted">Orientation-aware landscape/portrait background URLs and optional custom font stylesheet &amp; family (Catppuccin mesh + system font by default)</td>
               </tr>
               <tr>
                 <td><b>Icon &amp; Media</b></td>
@@ -1325,7 +1454,7 @@ class WebPanel:
         </div>
         </main>
         """
-        return web.Response(text=_base_html("BlackboxMic - About", body), content_type="text/html")
+        return web.Response(text=self._render_html("BlackboxMic - About", body), content_type="text/html")
 
     async def handle_panel_transcription_settings(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
