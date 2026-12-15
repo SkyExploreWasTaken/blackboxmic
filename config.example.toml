@@ -8,7 +8,7 @@ ping_timeout_seconds = 20.0
 recordings_dir = "./recordings"
 db_path = "./blackboxmic.db"
 flush_interval_seconds = 2.0
-max_segment_seconds = 3600.0
+max_segment_seconds = 1500.0
 # Cross-platform default ("-" works on Linux, macOS, Windows/NTFS, FAT32).
 time_separator = "-"
 # Optional 64-hex-char (256-bit) AES-GCM key to encrypt recordings at rest.
