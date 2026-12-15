@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections import deque
 from contextlib import suppress
+import json
 import logging
 from pathlib import Path
 import re
@@ -100,13 +102,19 @@ class TranscriptionWorker:
 
     def get_provider(self) -> str:
         val = (self._db.get_setting("transcription_provider") or self._config.provider).strip().lower()
-        return val if val in {"local", "groq"} else "local"
+        return val if val in {"local", "groq", "gemini"} else "local"
 
     def get_groq_api_key(self) -> str:
         val = self._db.get_setting("groq_api_key")
         if val is not None:
             return val.strip()
         return self._config.groq_api_key.strip()
+
+    def get_gemini_api_key(self) -> str:
+        val = self._db.get_setting("gemini_api_key")
+        if val is not None:
+            return val.strip()
+        return self._config.gemini_api_key.strip()
 
     def get_status(self) -> dict[str, Any]:
         elapsed = (
@@ -115,14 +123,25 @@ class TranscriptionWorker:
             else None
         )
         provider = self.get_provider()
+        if provider == "groq":
+            model_name, dev_name, comp_name = self._config.groq_model, "groq-api", "cloud"
+        elif provider == "gemini":
+            model_name, dev_name, comp_name = self._config.gemini_model, "gemini-api", "cloud"
+        else:
+            model_name, dev_name, comp_name = (
+                self._config.model_size,
+                self._config.device,
+                self._config.compute_type,
+            )
         return {
             "enabled": self._config.enabled,
             "provider": provider,
             "groq_configured": bool(self.get_groq_api_key()),
+            "gemini_configured": bool(self.get_gemini_api_key()),
             "state": self._state,
-            "model_size": self._config.groq_model if provider == "groq" else self._config.model_size,
-            "device": "groq-api" if provider == "groq" else self._config.device,
-            "compute_type": "cloud" if provider == "groq" else self._config.compute_type,
+            "model_size": model_name,
+            "device": dev_name,
+            "compute_type": comp_name,
             "model_loaded": self._model is not None,
             "current_file": self._current_file,
             "current_language": self._current_language or "auto",
@@ -318,6 +337,89 @@ class TranscriptionWorker:
         detected_lang = str(data.get("language", "") or (language or "")).strip()
         return detected_lang, text
 
+    async def _transcribe_gemini(self, full_path: Path, language: str | None) -> tuple[str, str]:
+        api_key = self.get_gemini_api_key()
+        if not api_key:
+            raise RuntimeError("Gemini provider selected but no Google AI Studio API key is configured")
+
+        if is_encrypted_file(full_path):
+            if self._master_key is None:
+                raise RuntimeError("Encrypted recording requires storage.encryption_key")
+            audio_bytes = decrypt_recording_bytes(full_path, self._master_key)
+        else:
+            audio_bytes = full_path.read_bytes()
+
+        lang_hint = f" The audio language is '{language}'." if language else ""
+        prompt = (
+            "Transcribe this audio recording verbatim. Do not summarize or translate."
+            f"{lang_hint} Return JSON with keys 'language' (ISO-639-1 code) and 'text' (transcript)."
+        )
+
+        logger.info("Transcribing %s via Google AI Studio (%s)", full_path.name, self._config.gemini_model)
+        async with ClientSession() as http:
+            if len(audio_bytes) <= 14 * 1024 * 1024:
+                audio_part: dict[str, Any] = {
+                    "inline_data": {
+                        "mime_type": "audio/ogg",
+                        "data": base64.b64encode(audio_bytes).decode("ascii"),
+                    }
+                }
+            else:
+                upload_url = f"https://generativelanguage.googleapis.com/upload/v1beta/files?key={api_key}"
+                async with http.post(
+                    upload_url,
+                    headers={
+                        "X-Goog-Upload-Protocol": "raw",
+                        "Content-Type": "audio/ogg",
+                    },
+                    data=audio_bytes,
+                ) as up_resp:
+                    up_body = await up_resp.text()
+                    if up_resp.status == 429:
+                        wait_s = _parse_retry_after(up_resp.headers.get("Retry-After"), up_body)
+                        raise GroqRateLimitError(f"Gemini upload rate limit: {up_body[:200]}", wait_s)
+                    if up_resp.status not in (200, 201):
+                        raise RuntimeError(f"Gemini upload HTTP {up_resp.status}: {up_body[:200]}")
+                    up_json = await up_resp.json()
+                    file_uri = up_json["file"]["uri"]
+                    audio_part = {"file_data": {"mime_type": "audio/ogg", "file_uri": file_uri}}
+
+            gen_url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{self._config.gemini_model}:generateContent?key={api_key}"
+            )
+            req_payload = {
+                "contents": [{"parts": [audio_part, {"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json"},
+            }
+            async with http.post(gen_url, json=req_payload) as resp:
+                body = await resp.text()
+                if resp.status == 429:
+                    wait_s = _parse_retry_after(resp.headers.get("Retry-After"), body)
+                    raise GroqRateLimitError(
+                        f"Gemini API HTTP 429: {body[:200]}",
+                        retry_after_seconds=wait_s,
+                    )
+                if resp.status != 200:
+                    raise RuntimeError(f"Gemini API HTTP {resp.status}: {body[:200]}")
+                data = await resp.json()
+
+        raw_text = (
+            data.get("candidates", [{}])[0]
+            .get("content", {})
+            .get("parts", [{}])[0]
+            .get("text", "")
+            .strip()
+        )
+        try:
+            parsed = json.loads(raw_text)
+            text = str(parsed.get("text", "")).strip()
+            detected_lang = str(parsed.get("language", "") or (language or "")).strip()
+        except json.JSONDecodeError:
+            text = raw_text
+            detected_lang = language or ""
+        return detected_lang, text
+
     async def _run_loop(self) -> None:
         loop = asyncio.get_running_loop()
         while True:
@@ -328,7 +430,7 @@ class TranscriptionWorker:
             self._job_started_at = time.monotonic()
             self._state = (
                 "transcribing"
-                if (provider == "groq" or self._model is not None)
+                if (provider in ("groq", "gemini") or self._model is not None)
                 else "loading_model"
             )
             try:
@@ -340,6 +442,8 @@ class TranscriptionWorker:
                     try:
                         if provider == "groq":
                             detected_lang, text = await self._transcribe_groq(full_path, language)
+                        elif provider == "gemini":
+                            detected_lang, text = await self._transcribe_gemini(full_path, language)
                         else:
                             detected_lang, text = await loop.run_in_executor(
                                 None,

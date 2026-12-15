@@ -989,10 +989,16 @@ class WebPanel:
         banner_html = f'<div class="banner">{banner_msg}</div>' if banner_msg else ""
         provider = self.server.transcriber.get_provider() if self.server else "local"
         groq_set = bool(self.server.transcriber.get_groq_api_key()) if self.server else False
+        gemini_set = bool(self.server.transcriber.get_gemini_api_key()) if self.server else False
         groq_badge = (
-            '<span class="badge badge-ok">Key configured</span>'
+            '<span class="badge badge-ok">Groq: key set</span>'
             if groq_set
-            else '<span class="badge badge-warn">No key set</span>'
+            else '<span class="badge badge-warn">Groq: no key</span>'
+        )
+        gemini_badge = (
+            '<span class="badge badge-ok">Gemini: key set</span>'
+            if gemini_set
+            else '<span class="badge badge-warn">Gemini: no key</span>'
         )
 
         body = f"""
@@ -1013,22 +1019,25 @@ class WebPanel:
         <div class="card">
           <div class="row" style="justify-content:space-between">
             <h2 style="margin:0">Transcription Provider</h2>
-            {groq_badge}
+            <div class="row">{groq_badge}{gemini_badge}</div>
           </div>
           <div class="muted" style="margin:10px 0 14px">
-            <b>How to get a Groq API key:</b><br>
-            1. Sign in at <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color:var(--accent)">console.groq.com/keys</a> and click <b>Create API Key</b>.<br>
-            2. Recommended for privacy: in Groq Console open <b>Data Controls</b> and enable <b>Zero Data Retention (ZDR)</b> so Groq does not log audio or transcripts.<br>
-            3. Paste the key below, choose <b>GroqCloud API</b>, and save.
+            <b>GroqCloud API:</b> Create a key at <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color:var(--accent)">console.groq.com/keys</a> and enable <b>Data Controls -> Zero Data Retention (ZDR)</b>.<br>
+            <b>Google AI Studio (Gemini):</b> Create a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent)">aistudio.google.com/apikey</a> (free tier may log inputs unless on a paid billing tier).
           </div>
           <form method="post" action="/panel/transcription">
             <div class="row" style="margin-bottom:12px">
               <label><input type="radio" name="provider" value="local" {'checked' if provider == 'local' else ''}> Local (faster-whisper on CPU)</label>
               <label><input type="radio" name="provider" value="groq" {'checked' if provider == 'groq' else ''}> GroqCloud API (whisper-large-v3-turbo)</label>
+              <label><input type="radio" name="provider" value="gemini" {'checked' if provider == 'gemini' else ''}> Google AI Studio (gemini-2.5-flash-lite)</label>
+            </div>
+            <div class="row" style="margin-bottom:10px">
+              <input type="password" name="groq_api_key" placeholder="Groq API key (leave blank to keep current)" style="flex:1;min-width:260px">
+              <label class="muted"><input type="checkbox" name="clear_groq_key" value="1"> Clear Groq key</label>
             </div>
             <div class="row" style="margin-bottom:12px">
-              <input type="password" name="groq_api_key" placeholder="Groq API key (leave blank to keep current)" style="flex:1;min-width:260px">
-              <label class="muted"><input type="checkbox" name="clear_groq_key" value="1"> Clear saved key</label>
+              <input type="password" name="gemini_api_key" placeholder="Google AI Studio API key (leave blank to keep current)" style="flex:1;min-width:260px">
+              <label class="muted"><input type="checkbox" name="clear_gemini_key" value="1"> Clear Gemini key</label>
             </div>
             <button class="btn" type="submit">Save Transcription Settings</button>
           </form>
@@ -1054,7 +1063,7 @@ class WebPanel:
             raise web.HTTPFound("/login")
         form = await request.post()
         provider = str(form.get("provider", "local")).strip().lower()
-        if provider not in {"local", "groq"}:
+        if provider not in {"local", "groq", "gemini"}:
             provider = "local"
         self.db.set_setting("transcription_provider", provider)
 
@@ -1064,6 +1073,13 @@ class WebPanel:
             self.db.set_setting("groq_api_key", "")
         elif new_key:
             self.db.set_setting("groq_api_key", new_key)
+
+        clear_gem = str(form.get("clear_gemini_key", "")) == "1"
+        new_gem = str(form.get("gemini_api_key", "")).strip()
+        if clear_gem:
+            self.db.set_setting("gemini_api_key", "")
+        elif new_gem:
+            self.db.set_setting("gemini_api_key", new_gem)
 
         return await self.handle_admin_page(
             request,

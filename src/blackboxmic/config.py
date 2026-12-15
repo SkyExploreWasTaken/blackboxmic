@@ -60,6 +60,8 @@ class TranscriptionConfig:
     compute_type: str = "int8"
     groq_api_key: str = ""
     groq_model: str = "whisper-large-v3-turbo"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash-lite"
 
 
 @dataclass(frozen=True)
@@ -133,5 +135,7 @@ def load_config(path: Path) -> AppConfig:
             compute_type=str(trans_raw.get("compute_type", "int8")),
             groq_api_key=str(trans_raw.get("groq_api_key", "")).strip(),
             groq_model=str(trans_raw.get("groq_model", "whisper-large-v3-turbo")).strip(),
+            gemini_api_key=str(trans_raw.get("gemini_api_key", "")).strip(),
+            gemini_model=str(trans_raw.get("gemini_model", "gemini-2.5-flash-lite")).strip(),
         ),
     )

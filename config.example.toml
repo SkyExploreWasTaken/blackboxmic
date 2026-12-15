@@ -23,12 +23,14 @@ admin_password = "change-me-admin-password"
 
 [transcription]
 enabled = true
-provider = "local" # "local" (faster-whisper) or "groq" (GroqCloud Whisper API)
+provider = "local" # "local", "groq", or "gemini"
 model_size = "medium"
 device = "cpu"
 compute_type = "int8"
 groq_api_key = ""
 groq_model = "whisper-large-v3-turbo"
+gemini_api_key = ""
+gemini_model = "gemini-2.5-flash-lite"
 
 [auth]
 # Optional static fallback devices (device_id -> bearer token).

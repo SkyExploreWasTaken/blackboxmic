@@ -834,6 +834,15 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
                     assert "groq" in await r.text()
                     assert server.transcriber.get_provider() == "groq"
                     assert server.transcriber.get_groq_api_key() == "gsk_test_123"
+
+                async with http.post(
+                    f"{base}/panel/transcription",
+                    data={"provider": "gemini", "gemini_api_key": "AIza_test_456"},
+                ) as r:
+                    assert r.status == 200
+                    assert "gemini" in await r.text()
+                    assert server.transcriber.get_provider() == "gemini"
+                    assert server.transcriber.get_gemini_api_key() == "AIza_test_456"
                 async with http.get(f"{base}/?q=nonexistentwordxyz") as r:
                     assert r.status == 200
                     assert f"/panel/recordings/{rec_rel}" not in await r.text()
