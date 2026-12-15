@@ -134,6 +134,15 @@ class TranscriptionWorker:
             return val.strip()
         return self._config.gemini_api_key.strip()
 
+    def get_local_model(self) -> str:
+        return (self._db.get_setting("local_model") or self._config.model_size).strip()
+
+    def get_groq_model(self) -> str:
+        return (self._db.get_setting("groq_model") or self._config.groq_model).strip()
+
+    def get_gemini_model(self) -> str:
+        return (self._db.get_setting("gemini_model") or self._config.gemini_model).strip()
+
     def get_status(self) -> dict[str, Any]:
         elapsed = (
             round(time.monotonic() - self._job_started_at, 1)
@@ -142,12 +151,12 @@ class TranscriptionWorker:
         )
         provider = self.get_provider()
         if provider == "groq":
-            model_name, dev_name, comp_name = self._config.groq_model, "groq-api", "cloud"
+            model_name, dev_name, comp_name = self.get_groq_model(), "groq-api", "cloud"
         elif provider == "gemini":
-            model_name, dev_name, comp_name = self._config.gemini_model, "gemini-api", "cloud"
+            model_name, dev_name, comp_name = self.get_gemini_model(), "gemini-api", "cloud"
         else:
             model_name, dev_name, comp_name = (
-                self._config.model_size,
+                self.get_local_model(),
                 self._config.device,
                 self._config.compute_type,
             )
@@ -223,21 +232,23 @@ class TranscriptionWorker:
         self._queue.put_nowait((rel_path, lang))
 
     def _get_model(self) -> Any:
-        if self._model is None:
+        desired = self.get_local_model()
+        if self._model is None or getattr(self, "_loaded_local_model", None) != desired:
             self._state = "loading_model"
             from faster_whisper import WhisperModel
 
             logger.info(
                 "Loading WhisperModel(%s, device=%s, compute_type=%s)",
-                self._config.model_size,
+                desired,
                 self._config.device,
                 self._config.compute_type,
             )
             self._model = WhisperModel(
-                self._config.model_size,
+                desired,
                 device=self._config.device,
                 compute_type=self._config.compute_type,
             )
+            self._loaded_local_model = desired
         return self._model
 
     def _decode_audio_16k(self, full_path: Path) -> np.ndarray:
@@ -326,12 +337,13 @@ class TranscriptionWorker:
             filename=full_path.with_suffix(".ogg").name,
             content_type="audio/ogg",
         )
-        form.add_field("model", self._config.groq_model)
+        groq_model = self.get_groq_model()
+        form.add_field("model", groq_model)
         form.add_field("response_format", "verbose_json")
         if language:
             form.add_field("language", language)
 
-        logger.info("Transcribing %s via Groq (%s)", full_path.name, self._config.groq_model)
+        logger.info("Transcribing %s via Groq (%s)", full_path.name, groq_model)
         async with ClientSession() as http:
             async with http.post(
                 "https://api.groq.com/openai/v1/audio/transcriptions",
@@ -374,7 +386,8 @@ class TranscriptionWorker:
             "then a blank line, then the verbatim transcript."
         )
 
-        logger.info("Transcribing %s via Google AI Studio (%s)", full_path.name, self._config.gemini_model)
+        gemini_model = self.get_gemini_model()
+        logger.info("Transcribing %s via Google AI Studio (%s)", full_path.name, gemini_model)
         async with ClientSession() as http:
             if len(audio_bytes) <= 14 * 1024 * 1024:
                 audio_part: dict[str, Any] = {
@@ -409,7 +422,7 @@ class TranscriptionWorker:
 
             gen_url = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{self._config.gemini_model}:generateContent?key={api_key}"
+                f"{gemini_model}:generateContent?key={api_key}"
             )
             req_payload = {
                 "contents": [{"parts": [audio_part, {"text": prompt}]}],

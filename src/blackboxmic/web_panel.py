@@ -988,6 +988,9 @@ class WebPanel:
 
         banner_html = f'<div class="banner">{banner_msg}</div>' if banner_msg else ""
         provider = self.server.transcriber.get_provider() if self.server else "local"
+        local_model = self.server.transcriber.get_local_model() if self.server else "medium"
+        groq_model = self.server.transcriber.get_groq_model() if self.server else "whisper-large-v3-turbo"
+        gemini_model = self.server.transcriber.get_gemini_model() if self.server else "gemini-3.5-transcribe"
         groq_set = bool(self.server.transcriber.get_groq_api_key()) if self.server else False
         gemini_set = bool(self.server.transcriber.get_gemini_api_key()) if self.server else False
         groq_badge = (
@@ -1027,9 +1030,14 @@ class WebPanel:
           </div>
           <form method="post" action="/panel/transcription">
             <div class="row" style="margin-bottom:12px">
-              <label><input type="radio" name="provider" value="local" {'checked' if provider == 'local' else ''}> Local (faster-whisper on CPU)</label>
-              <label><input type="radio" name="provider" value="groq" {'checked' if provider == 'groq' else ''}> GroqCloud API (whisper-large-v3-turbo)</label>
-              <label><input type="radio" name="provider" value="gemini" {'checked' if provider == 'gemini' else ''}> Google AI Studio (gemini-transcribe-1)</label>
+              <label><input type="radio" name="provider" value="local" {'checked' if provider == 'local' else ''}> Local (faster-whisper)</label>
+              <label><input type="radio" name="provider" value="groq" {'checked' if provider == 'groq' else ''}> GroqCloud API</label>
+              <label><input type="radio" name="provider" value="gemini" {'checked' if provider == 'gemini' else ''}> Google AI Studio</label>
+            </div>
+            <div class="row" style="margin-bottom:10px">
+              <label class="muted">Local model <input type="text" name="local_model" value="{html.escape(local_model)}" style="width:140px"></label>
+              <label class="muted">Groq model <input type="text" name="groq_model" value="{html.escape(groq_model)}" style="width:200px"></label>
+              <label class="muted">Gemini model <input type="text" name="gemini_model" value="{html.escape(gemini_model)}" style="width:200px"></label>
             </div>
             <div class="row" style="margin-bottom:10px">
               <input type="password" name="groq_api_key" placeholder="Groq API key (leave blank to keep current)" style="flex:1;min-width:260px">
@@ -1080,6 +1088,15 @@ class WebPanel:
             self.db.set_setting("gemini_api_key", "")
         elif new_gem:
             self.db.set_setting("gemini_api_key", new_gem)
+
+        for field_name, setting_key in (
+            ("local_model", "local_model"),
+            ("groq_model", "groq_model"),
+            ("gemini_model", "gemini_model"),
+        ):
+            val = str(form.get(field_name, "")).strip()
+            if val:
+                self.db.set_setting(setting_key, val)
 
         return await self.handle_admin_page(
             request,
