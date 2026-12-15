@@ -33,9 +33,17 @@ def _clean_transcript_text(text: str) -> str:
 
 
 class GroqRateLimitError(RuntimeError):
-    """Raised when Groq rejects a request due to ASPH/RPM rate limits."""
+    """Raised when a cloud provider rejects a request due to quota/rate limits (413/429)."""
 
     def __init__(self, message: str, retry_after_seconds: int) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+class TransientProviderError(RuntimeError):
+    """Raised on temporary 503 busy/empty responses; retries the same provider without failover."""
+
+    def __init__(self, message: str, retry_after_seconds: int = 45) -> None:
         super().__init__(message)
         self.retry_after_seconds = retry_after_seconds
 
@@ -383,13 +391,11 @@ class TranscriptionWorker:
                     data=audio_bytes,
                 ) as up_resp:
                     up_body = await up_resp.text()
-                    if up_resp.status in (429, 503):
-                        wait_s = (
-                            45
-                            if up_resp.status == 503
-                            else _parse_retry_after(up_resp.headers.get("Retry-After"), up_body)
-                        )
-                        raise GroqRateLimitError(f"Gemini upload HTTP {up_resp.status}: {up_body[:200]}", wait_s)
+                    if up_resp.status == 503:
+                        raise TransientProviderError(f"Gemini upload HTTP 503: {up_body[:200]}", 45)
+                    if up_resp.status == 429:
+                        wait_s = _parse_retry_after(up_resp.headers.get("Retry-After"), up_body)
+                        raise GroqRateLimitError(f"Gemini upload HTTP 429: {up_body[:200]}", wait_s)
                     if up_resp.status not in (200, 201):
                         raise RuntimeError(f"Gemini upload HTTP {up_resp.status}: {up_body[:200]}")
                     up_json = await up_resp.json()
@@ -406,14 +412,15 @@ class TranscriptionWorker:
             }
             async with http.post(gen_url, json=req_payload) as resp:
                 body = await resp.text()
-                if resp.status in (429, 503):
-                    wait_s = (
-                        45
-                        if resp.status == 503
-                        else _parse_retry_after(resp.headers.get("Retry-After"), body)
+                if resp.status == 503:
+                    raise TransientProviderError(
+                        f"Gemini API HTTP 503: {body[:200]}",
+                        retry_after_seconds=45,
                     )
+                if resp.status == 429:
+                    wait_s = _parse_retry_after(resp.headers.get("Retry-After"), body)
                     raise GroqRateLimitError(
-                        f"Gemini API HTTP {resp.status}: {body[:200]}",
+                        f"Gemini API HTTP 429: {body[:200]}",
                         retry_after_seconds=wait_s,
                     )
                 if resp.status != 200:
@@ -435,7 +442,7 @@ class TranscriptionWorker:
             text = rest.strip()
         text = _clean_transcript_text(text)
         if not text:
-            raise GroqRateLimitError("Gemini returned empty transcript", retry_after_seconds=30)
+            raise TransientProviderError("Gemini returned empty transcript", retry_after_seconds=45)
         return detected_lang, text
 
     def _available_cloud_providers(self, preferred: str) -> list[str]:
@@ -509,6 +516,17 @@ class TranscriptionWorker:
                         else:
                             detected_lang, text = await self._transcribe_gemini(full_path, language)
                         break
+                    except TransientProviderError as tr_err:
+                        wait_s = tr_err.retry_after_seconds
+                        self._state = "rate_limited"
+                        self._last_summary = (
+                            f"{provider} busy/transient error on {rel_path}; waiting {wait_s}s on {provider}"
+                        )
+                        logger.warning("%s", self._last_summary)
+                        self._db.set_transcript(rel_path, status="queued", error=str(tr_err)[:200])
+                        await asyncio.sleep(wait_s)
+                        self._state = "transcribing"
+                        continue
                     except GroqRateLimitError as rl:
                         wait_s = rl.retry_after_seconds
                         self._provider_cooldown_until[provider] = time.monotonic() + wait_s
