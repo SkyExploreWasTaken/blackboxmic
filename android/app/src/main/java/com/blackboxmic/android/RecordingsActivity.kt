@@ -2,14 +2,20 @@ package com.blackboxmic.android
 
 import android.media.MediaPlayer
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.blackboxmic.android.databinding.ActivityRecordingsBinding
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,10 +31,37 @@ import java.net.URLEncoder
 
 class RecordingsActivity : AppCompatActivity() {
 
+    private data class CardPlayerViews(
+        val playBtn: MaterialButton,
+        val playerBar: LinearLayout,
+        val seekBar: SeekBar,
+        val timeText: TextView,
+    )
+
     private lateinit var binding: ActivityRecordingsBinding
     private val httpClient = OkHttpClient()
     private var mediaPlayer: MediaPlayer? = null
     private var playingPath: String? = null
+    private var isUserSeeking = false
+    private val cardPlayers = mutableMapOf<String, CardPlayerViews>()
+    private val progressHandler = Handler(Looper.getMainLooper())
+    private val progressRunnable = object : Runnable {
+        override fun run() {
+            val mp = mediaPlayer ?: return
+            val path = playingPath ?: return
+            val views = cardPlayers[path] ?: return
+            if (!isUserSeeking) {
+                val pos = runCatching { mp.currentPosition }.getOrDefault(0)
+                val dur = runCatching { mp.duration }.getOrDefault(0).coerceAtLeast(1)
+                views.seekBar.max = dur
+                views.seekBar.progress = pos.coerceIn(0, dur)
+                views.timeText.text = "${formatMs(pos)} / ${formatMs(dur)}"
+            }
+            if (runCatching { mp.isPlaying }.getOrDefault(false)) {
+                progressHandler.postDelayed(this, 250L)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,6 +128,7 @@ class RecordingsActivity : AppCompatActivity() {
         items: List<JSONObject>
     ) {
         binding.recordingsContainer.removeAllViews()
+        cardPlayers.clear()
         if (items.isEmpty()) {
             binding.recordingsStatus.text = getString(R.string.msg_no_recordings)
             return
@@ -129,16 +163,52 @@ class RecordingsActivity : AppCompatActivity() {
                 setPadding(0, 6, 0, 12)
             })
 
+            val timeText = TextView(this).apply {
+                text = "00:00 / 00:00"
+                textSize = 12f
+                setPadding(16, 0, 0, 0)
+            }
+            val seekBar = SeekBar(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (fromUser && playingPath == relPath) {
+                            val dur = mediaPlayer?.duration ?: sb?.max ?: 0
+                            timeText.text = "${formatMs(progress)} / ${formatMs(dur)}"
+                        }
+                    }
+
+                    override fun onStartTrackingTouch(sb: SeekBar?) {
+                        isUserSeeking = true
+                    }
+
+                    override fun onStopTrackingTouch(sb: SeekBar?) {
+                        isUserSeeking = false
+                        if (playingPath == relPath && sb != null) {
+                            runCatching { mediaPlayer?.seekTo(sb.progress) }
+                        }
+                    }
+                })
+            }
+            val playerBar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 4, 0, 12)
+                visibility = if (playingPath == relPath && mediaPlayer != null) View.VISIBLE else View.GONE
+                addView(seekBar)
+                addView(timeText)
+            }
+
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
             }
 
-            val playBtn = Button(this).apply {
-                text = if (playingPath == relPath) getString(R.string.btn_stop) else getString(R.string.btn_play)
+            val playBtn = MaterialButton(this).apply {
+                iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+                iconPadding = 12
                 setOnClickListener {
-                    if (playingPath == relPath) {
-                        stopPlayback()
-                        loadRecordings()
+                    if (playingPath == relPath && mediaPlayer != null) {
+                        togglePlayPause(relPath)
                     } else {
                         playRecording(baseUrl, deviceId, token, relPath)
                     }
@@ -157,13 +227,55 @@ class RecordingsActivity : AppCompatActivity() {
                 }
             }
 
+            val playerViews = CardPlayerViews(playBtn, playerBar, seekBar, timeText)
+            cardPlayers[relPath] = playerViews
+            syncPlayerViews(relPath)
+
             row.addView(playBtn)
             row.addView(descBtn)
             row.addView(delBtn)
+            col.addView(playerBar)
             col.addView(row)
             card.addView(col)
             binding.recordingsContainer.addView(card)
         }
+    }
+
+    private fun formatMs(ms: Int): String {
+        val totalSec = (ms / 1000).coerceAtLeast(0)
+        val min = totalSec / 60
+        val sec = totalSec % 60
+        return "%02d:%02d".format(min, sec)
+    }
+
+    private fun syncPlayerViews(relPath: String) {
+        val views = cardPlayers[relPath] ?: return
+        val isActive = (playingPath == relPath && mediaPlayer != null)
+        val isPlaying = isActive && runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false)
+        views.playerBar.visibility = if (isActive) View.VISIBLE else View.GONE
+        views.playBtn.setIconResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
+        views.playBtn.text = getString(if (isPlaying) R.string.btn_pause else R.string.btn_play)
+        if (isActive) {
+            val mp = mediaPlayer!!
+            val pos = runCatching { mp.currentPosition }.getOrDefault(0)
+            val dur = runCatching { mp.duration }.getOrDefault(0).coerceAtLeast(1)
+            views.seekBar.max = dur
+            views.seekBar.progress = pos.coerceIn(0, dur)
+            views.timeText.text = "${formatMs(pos)} / ${formatMs(dur)}"
+        }
+    }
+
+    private fun togglePlayPause(relPath: String) {
+        val mp = mediaPlayer ?: return
+        if (runCatching { mp.isPlaying }.getOrDefault(false)) {
+            runCatching { mp.pause() }
+            progressHandler.removeCallbacks(progressRunnable)
+        } else {
+            runCatching { mp.start() }
+            progressHandler.removeCallbacks(progressRunnable)
+            progressHandler.post(progressRunnable)
+        }
+        syncPlayerViews(relPath)
     }
 
     private fun playRecording(baseUrl: String, deviceId: String, token: String, relPath: String) {
@@ -191,13 +303,16 @@ class RecordingsActivity : AppCompatActivity() {
                     mediaPlayer = MediaPlayer().apply {
                         setDataSource(file.absolutePath)
                         setOnCompletionListener {
-                            stopPlayback()
-                            loadRecordings()
+                            progressHandler.removeCallbacks(progressRunnable)
+                            runCatching { seekTo(0) }
+                            syncPlayerViews(relPath)
                         }
                         prepare()
                         start()
                     }
-                    loadRecordings()
+                    syncPlayerViews(relPath)
+                    progressHandler.removeCallbacks(progressRunnable)
+                    progressHandler.post(progressRunnable)
                 }.onFailure { err ->
                     Toast.makeText(this@RecordingsActivity, err.message ?: "Play failed", Toast.LENGTH_SHORT).show()
                 }
@@ -206,12 +321,17 @@ class RecordingsActivity : AppCompatActivity() {
     }
 
     private fun stopPlayback() {
+        val prevPath = playingPath
         playingPath = null
+        progressHandler.removeCallbacks(progressRunnable)
         mediaPlayer?.let { mp ->
             runCatching { mp.stop() }
             runCatching { mp.release() }
         }
         mediaPlayer = null
+        if (prevPath != null) {
+            syncPlayerViews(prevPath)
+        }
     }
 
     private fun promptDescription(
