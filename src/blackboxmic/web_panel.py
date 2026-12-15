@@ -30,9 +30,6 @@ if TYPE_CHECKING:
 
 _COOKIE_NAME = "blackboxmic_session"
 _SESSION_TTL_SECONDS = 86400 * 7
-_LIQUID_GLASS_JS = (Path(__file__).resolve().parent / "vendor" / "liquid-glass.es.js").read_text(
-    encoding="utf-8"
-)
 
 
 def _sign_session(username: str, secret: str) -> str:
@@ -167,35 +164,14 @@ _PANEL_CSS = """
   h2 { font-size: 17px; }
   .card {
     background: var(--glass);
-    backdrop-filter: blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
     border: 1px solid var(--border);
     border-radius: 22px;
     padding: 20px;
     margin-bottom: 18px;
     box-shadow: var(--glass-shadow);
     overflow-x: auto;
-  }
-  header.lg-ready, .card.lg-ready {
-    position: relative;
-    background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    border-color: transparent;
-    box-shadow: none;
-  }
-  .lg-layer {
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    border-radius: inherit;
-    overflow: hidden;
-  }
-  header.lg-ready > :not(.lg-layer),
-  .card.lg-ready > :not(.lg-layer) {
-    position: relative;
-    z-index: 1;
   }
   .btn {
     display: inline-flex; align-items: center; justify-content: center;
@@ -271,65 +247,13 @@ def _base_html(title: str, body: str) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="/panel/style.css?v=3">
-<script type="module" src="/panel/liquid-glass.es.js"></script>
+<link rel="stylesheet" href="/panel/style.css?v=4">
 <title>{html.escape(title)}</title>
 <script>
   (function() {{
     const saved = localStorage.getItem('bbm_theme');
     if (saved) document.documentElement.setAttribute('data-theme', saved);
   }})();
-  function bbmGlassBg() {{
-    const cur = document.documentElement.getAttribute('data-theme');
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const isDark = cur ? cur === 'macchiato' : prefersDark;
-    return isDark ? 'rgba(30, 32, 48, 0.46)' : 'rgba(239, 241, 245, 0.48)';
-  }}
-  function bbmUpdateGlassTheme() {{
-    const bg = bbmGlassBg();
-    document.querySelectorAll('glass-element.lg-layer').forEach((el) => {{
-      el.setAttribute('background-color', bg);
-    }});
-  }}
-  const bbmGlassRO = typeof ResizeObserver !== 'undefined' ? new ResizeObserver((entries) => {{
-    for (const entry of entries) {{
-      const layer = entry.target.querySelector(':scope > glass-element.lg-layer');
-      if (!layer) continue;
-      const w = Math.max(1, Math.round(entry.contentRect.width + (entry.target.clientWidth - entry.contentRect.width)));
-      const h = Math.max(1, Math.round(entry.target.offsetHeight));
-      if (layer.getAttribute('width') !== String(w)) layer.setAttribute('width', String(w));
-      if (layer.getAttribute('height') !== String(h)) layer.setAttribute('height', String(h));
-    }}
-  }}) : null;
-  function bbmInitGlass() {{
-    if (!customElements.get('glass-element')) return;
-    const bg = bbmGlassBg();
-    document.querySelectorAll('header, .card').forEach((host) => {{
-      if (host.querySelector(':scope > glass-element.lg-layer')) return;
-      const rect = host.getBoundingClientRect();
-      const w = Math.max(1, Math.round(rect.width || host.offsetWidth || 300));
-      const h = Math.max(1, Math.round(rect.height || host.offsetHeight || 60));
-      const layer = document.createElement('glass-element');
-      layer.className = 'lg-layer';
-      layer.setAttribute('width', String(w));
-      layer.setAttribute('height', String(h));
-      layer.setAttribute('radius', '22');
-      layer.setAttribute('depth', '10');
-      layer.setAttribute('blur', '4');
-      layer.setAttribute('strength', '42');
-      layer.setAttribute('chromatic-aberration', '2');
-      layer.setAttribute('background-color', bg);
-      host.prepend(layer);
-      host.classList.add('lg-ready');
-      if (bbmGlassRO) bbmGlassRO.observe(host);
-    }});
-  }}
-  if (window.customElements && customElements.whenDefined) {{
-    customElements.whenDefined('glass-element').then(() => {{
-      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bbmInitGlass);
-      else bbmInitGlass();
-    }});
-  }}
   function toggleTheme() {{
     const cur = document.documentElement.getAttribute('data-theme');
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -337,7 +261,6 @@ def _base_html(title: str, body: str) -> str:
     const next = isDark ? 'latte' : 'macchiato';
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('bbm_theme', next);
-    bbmUpdateGlassTheme();
   }}
   function bbmApplyHtml(text) {{
     const doc = new DOMParser().parseFromString(text, 'text/html');
@@ -349,7 +272,6 @@ def _base_html(title: str, body: str) -> str:
     if (curHeader && newHeader) curHeader.replaceWith(newHeader);
     if (curMain) curMain.replaceWith(newMain);
     document.title = doc.title;
-    bbmInitGlass();
     return true;
   }}
   let bbmNavCtrl = null;
@@ -515,7 +437,6 @@ class WebPanel:
         app.router.add_get("/favicon.svg", self.handle_favicon)
         app.router.add_get("/favicon.ico", self.handle_favicon)
         app.router.add_get("/panel/style.css", self.handle_style_css)
-        app.router.add_get("/panel/liquid-glass.es.js", self.handle_liquid_glass_js)
         app.router.add_get("/login", self.handle_login_page)
         app.router.add_post("/login", self.handle_login_post)
         app.router.add_post("/logout", self.handle_logout)
@@ -587,13 +508,6 @@ class WebPanel:
         return web.Response(
             text=_PANEL_CSS,
             content_type="text/css",
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
-
-    async def handle_liquid_glass_js(self, request: web.Request) -> web.Response:
-        return web.Response(
-            text=_LIQUID_GLASS_JS,
-            content_type="application/javascript",
             headers={"Cache-Control": "public, max-age=86400"},
         )
 

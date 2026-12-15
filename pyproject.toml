@@ -31,9 +31,6 @@ blackboxmic-client = "blackboxmic.client:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.setuptools.package-data]
-blackboxmic = ["vendor/*.js", "vendor/*LICENSE*"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
