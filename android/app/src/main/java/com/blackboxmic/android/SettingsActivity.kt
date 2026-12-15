@@ -141,11 +141,14 @@ class SettingsActivity : AppCompatActivity() {
                     withContext(Dispatchers.Main) {
                         if (ok) {
                             Prefs.setHardeningMode(this@SettingsActivity, "root")
+                            binding.hideMicIconSwitch.isEnabled = true
+                            BlackboxApplication.syncMicPrivacyIndicator(this@SettingsActivity, force = true)
                         } else {
                             Prefs.setHardeningMode(this@SettingsActivity, "none")
                             suppressHardeningSwitchListener = true
                             binding.rootHardeningSwitch.isChecked = false
                             suppressHardeningSwitchListener = false
+                            disableHideMicOption()
                         }
                         binding.persistenceText.text = res
                     }
@@ -154,6 +157,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (Prefs.getHardeningMode(this) == "root") {
                     Prefs.setHardeningMode(this, "none")
                 }
+                disableHideMicOption()
                 CoroutineScope(Dispatchers.IO).launch {
                     val res = PersistenceHelper.revertRootHardening(this@SettingsActivity)
                     withContext(Dispatchers.Main) {
@@ -169,6 +173,7 @@ class SettingsActivity : AppCompatActivity() {
                 suppressHardeningSwitchListener = true
                 binding.rootHardeningSwitch.isChecked = false
                 suppressHardeningSwitchListener = false
+                disableHideMicOption()
                 PersistenceHelper.applyShizukuHardening(this) { res ->
                     val failed = res.contains("not running") ||
                         res.contains("permission requested") ||
@@ -251,7 +256,14 @@ class SettingsActivity : AppCompatActivity() {
         suppressHardeningSwitchListener = false
 
         binding.batteryButton.isEnabled = !batteryOk
-        binding.hideMicIconSwitch.isEnabled = (mode == PrivilegeMode.ROOT)
+        val rootHardeningEnabled = (savedHardening == "root")
+        binding.hideMicIconSwitch.isEnabled = rootHardeningEnabled
+        if (!rootHardeningEnabled && binding.hideMicIconSwitch.isChecked) {
+            suppressMicSwitchListener = true
+            binding.hideMicIconSwitch.isChecked = false
+            suppressMicSwitchListener = false
+            Prefs.setHideMicIcon(this, false)
+        }
 
         val modeLabel = when (mode) {
             PrivilegeMode.ROOT -> "Root (preferred)"
@@ -265,11 +277,28 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
+    private fun disableHideMicOption() {
+        val wasEnabled = Prefs.isHideMicIcon(this)
+        Prefs.setHideMicIcon(this, false)
+        suppressMicSwitchListener = true
+        binding.hideMicIconSwitch.isChecked = false
+        suppressMicSwitchListener = false
+        binding.hideMicIconSwitch.isEnabled = false
+        if (wasEnabled) {
+            BlackboxApplication.syncMicPrivacyIndicator(this, force = true)
+        }
+    }
+
     private fun applyHideMicIndicator(hide: Boolean) {
+        if (hide && Prefs.getHardeningMode(this) != "root") {
+            disableHideMicOption()
+            return
+        }
+        Prefs.setHideMicIcon(this, hide)
+        BlackboxApplication.syncMicPrivacyIndicator(this, force = true)
         CoroutineScope(Dispatchers.IO).launch {
             val res = PersistenceHelper.setMicPrivacyIndicatorHidden(hide)
             withContext(Dispatchers.Main) {
-                Prefs.setHideMicIcon(this@SettingsActivity, hide)
                 binding.persistenceText.text = res
             }
         }

@@ -108,6 +108,7 @@ class StreamingService : Service() {
                 }
                 if (running.compareAndSet(false, true)) {
                     Prefs.setWasStreaming(this, true)
+                    BlackboxApplication.setServiceActive(this, true)
                     startForegroundCompat()
                     acquireWakeLock()
                     startCaptureAndStreaming()
@@ -120,6 +121,7 @@ class StreamingService : Service() {
 
     override fun onDestroy() {
         stopStreaming()
+        BlackboxApplication.setServiceActive(this, false)
         scope.cancel()
         super.onDestroy()
     }
