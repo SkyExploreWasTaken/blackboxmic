@@ -15,7 +15,6 @@ import time
 from typing import Any
 
 from aiohttp import ClientSession, FormData
-import numpy as np
 
 from blackboxmic.config import TranscriptionConfig
 from blackboxmic.crypto_io import decrypt_recording_bytes, is_encrypted_file
@@ -271,7 +270,9 @@ class TranscriptionWorker:
             self._loaded_local_model = desired
         return self._model
 
-    def _decode_audio_16k(self, full_path: Path) -> np.ndarray:
+    def _decode_audio_16k(self, full_path: Path) -> Any:
+        import numpy as np
+
         if is_encrypted_file(full_path):
             if self._master_key is None:
                 raise RuntimeError("Encrypted recording requires storage.encryption_key")
