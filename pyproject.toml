@@ -21,6 +21,7 @@ transcription = [
     "faster-whisper>=1.1.0",
 ]
 dev = [
+    "numpy>=1.26",
     "pytest>=8.0",
 ]
 
