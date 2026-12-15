@@ -118,9 +118,27 @@ class TranscriptionWorker:
     def get_logs(self) -> list[str]:
         return list(self._log_lines)
 
-    def get_provider(self) -> str:
+    def get_enabled_providers(self) -> list[str]:
+        raw = self._db.get_setting("transcription_providers")
+        if raw is not None and raw.strip():
+            selected = [
+                p.strip().lower()
+                for p in raw.split(",")
+                if p.strip().lower() in {"groq", "gemini", "local"}
+            ]
+            if selected:
+                deduped: list[str] = []
+                for p in selected:
+                    if p not in deduped:
+                        deduped.append(p)
+                return deduped
         val = (self._db.get_setting("transcription_provider") or self._config.provider).strip().lower()
-        return val if val in {"local", "groq", "gemini"} else "local"
+        if val in {"groq", "gemini"}:
+            return [val] + [p for p in ("groq", "gemini") if p != val]
+        return ["local"]
+
+    def get_provider(self) -> str:
+        return self.get_enabled_providers()[0]
 
     def get_groq_api_key(self) -> str:
         val = self._db.get_setting("groq_api_key")
@@ -150,6 +168,7 @@ class TranscriptionWorker:
             else None
         )
         provider = self.get_provider()
+        enabled_providers = self.get_enabled_providers()
         if provider == "groq":
             model_name, dev_name, comp_name = self.get_groq_model(), "groq-api", "cloud"
         elif provider == "gemini":
@@ -163,6 +182,7 @@ class TranscriptionWorker:
         return {
             "enabled": self._config.enabled,
             "provider": provider,
+            "enabled_providers": enabled_providers,
             "groq_configured": bool(self.get_groq_api_key()),
             "gemini_configured": bool(self.get_gemini_api_key()),
             "state": self._state,
@@ -465,11 +485,10 @@ class TranscriptionWorker:
             raise TransientProviderError("Gemini returned empty transcript", retry_after_seconds=45)
         return detected_lang, text
 
-    def _available_cloud_providers(self, preferred: str) -> list[str]:
+    def _available_cloud_providers(self, enabled_cloud: list[str]) -> list[str]:
         now = time.monotonic()
         candidates: list[str] = []
-        order = [preferred] + [p for p in ("groq", "gemini") if p != preferred]
-        for p in order:
+        for p in enabled_cloud:
             if p == "groq" and not self.get_groq_api_key():
                 continue
             if p == "gemini" and not self.get_gemini_api_key():
@@ -478,17 +497,28 @@ class TranscriptionWorker:
                 candidates.append(p)
         return candidates
 
+    def _configured_cloud_providers(self, enabled_cloud: list[str]) -> list[str]:
+        return [
+            p
+            for p in enabled_cloud
+            if (p == "groq" and self.get_groq_api_key())
+            or (p == "gemini" and self.get_gemini_api_key())
+        ]
+
     async def _run_loop(self) -> None:
         loop = asyncio.get_running_loop()
         while True:
             rel_path, language = await self._queue.get()
-            preferred = self.get_provider()
+            enabled = self.get_enabled_providers()
+            cloud_enabled = [p for p in enabled if p in ("groq", "gemini")]
+            local_enabled = "local" in enabled
+            preferred = enabled[0]
             self._current_file = rel_path
             self._current_language = language
             self._job_started_at = time.monotonic()
             self._state = (
                 "transcribing"
-                if (preferred in ("groq", "gemini") or self._model is not None)
+                if (cloud_enabled or self._model is not None)
                 else "loading_model"
             )
             try:
@@ -497,7 +527,7 @@ class TranscriptionWorker:
                     continue
                 while True:
                     self._db.set_transcript(rel_path, status="running", language=language or "")
-                    if preferred == "local":
+                    if not cloud_enabled:
                         detected_lang, text = await loop.run_in_executor(
                             None,
                             self._transcribe_sync,
@@ -506,15 +536,18 @@ class TranscriptionWorker:
                         )
                         break
 
-                    candidates = self._available_cloud_providers(preferred)
+                    candidates = self._available_cloud_providers(cloud_enabled)
                     if not candidates:
+                        if local_enabled:
+                            detected_lang, text = await loop.run_in_executor(
+                                None,
+                                self._transcribe_sync,
+                                full_path,
+                                language,
+                            )
+                            break
                         now = time.monotonic()
-                        configured = [
-                            p
-                            for p in ("groq", "gemini")
-                            if (p == "groq" and self.get_groq_api_key())
-                            or (p == "gemini" and self.get_gemini_api_key())
-                        ]
+                        configured = self._configured_cloud_providers(cloud_enabled)
                         if not configured:
                             raise RuntimeError(f"Provider '{preferred}' selected but no API key is configured")
                         next_ready = min(self._provider_cooldown_until.get(p, now) for p in configured)
@@ -550,7 +583,7 @@ class TranscriptionWorker:
                     except GroqRateLimitError as rl:
                         wait_s = rl.retry_after_seconds
                         self._provider_cooldown_until[provider] = time.monotonic() + wait_s
-                        next_candidates = self._available_cloud_providers(preferred)
+                        next_candidates = self._available_cloud_providers(cloud_enabled)
                         if next_candidates:
                             logger.warning(
                                 "%s rate-limited on %s (%ds cooldown); switching to %s",
@@ -560,13 +593,22 @@ class TranscriptionWorker:
                                 next_candidates[0],
                             )
                             continue
+                        if local_enabled:
+                            logger.warning(
+                                "%s rate-limited on %s (%ds cooldown); falling back to local",
+                                provider,
+                                rel_path,
+                                wait_s,
+                            )
+                            detected_lang, text = await loop.run_in_executor(
+                                None,
+                                self._transcribe_sync,
+                                full_path,
+                                language,
+                            )
+                            break
                         now = time.monotonic()
-                        configured = [
-                            p
-                            for p in ("groq", "gemini")
-                            if (p == "groq" and self.get_groq_api_key())
-                            or (p == "gemini" and self.get_gemini_api_key())
-                        ]
+                        configured = self._configured_cloud_providers(cloud_enabled)
                         min_wait = max(
                             1,
                             min(int(self._provider_cooldown_until.get(p, now) - now) + 1 for p in configured),

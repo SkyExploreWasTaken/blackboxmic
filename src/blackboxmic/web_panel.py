@@ -1227,7 +1227,11 @@ class WebPanel:
             raise web.HTTPFound("/login")
 
         banner_html = f'<div class="banner">{banner_msg}</div>' if banner_msg else ""
-        provider = self.server.transcriber.get_provider() if self.server else "local"
+        enabled_providers = set(
+            self.server.transcriber.get_enabled_providers()
+            if self.server
+            else ["local"]
+        )
         local_model = self.server.transcriber.get_local_model() if self.server else "medium"
         groq_model = self.server.transcriber.get_groq_model() if self.server else "whisper-large-v3-turbo"
         gemini_model = self.server.transcriber.get_gemini_model() if self.server else "gemini-3.5-transcribe"
@@ -1263,10 +1267,13 @@ class WebPanel:
             <b>Google AI Studio (Gemini):</b> Create a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent)">aistudio.google.com/apikey</a> (free tier may log inputs unless on a paid billing tier).
           </div>
           <form method="post" action="/panel/transcription">
-            <div class="row" style="margin-bottom:12px">
-              <label><input type="radio" name="provider" value="local" {'checked' if provider == 'local' else ''}> Local (faster-whisper)</label>
-              <label><input type="radio" name="provider" value="groq" {'checked' if provider == 'groq' else ''}> GroqCloud API</label>
-              <label><input type="radio" name="provider" value="gemini" {'checked' if provider == 'gemini' else ''}> Google AI Studio</label>
+            <div class="row" style="margin-bottom:6px">
+              <label><input type="checkbox" name="providers" value="groq" {'checked' if 'groq' in enabled_providers else ''}> GroqCloud API</label>
+              <label><input type="checkbox" name="providers" value="gemini" {'checked' if 'gemini' in enabled_providers else ''}> Google AI Studio</label>
+              <label><input type="checkbox" name="providers" value="local" {'checked' if 'local' in enabled_providers else ''}> Local (faster-whisper)</label>
+            </div>
+            <div class="muted" style="font-size:12px;margin-bottom:12px">
+              Enabled providers run in priority order: GroqCloud &rarr; Google AI Studio &rarr; Local.
             </div>
             <div class="row" style="margin-bottom:10px">
               <label class="muted">Local model <input type="text" name="local_model" value="{html.escape(local_model)}" style="width:140px"></label>
@@ -1460,10 +1467,18 @@ class WebPanel:
         if self._current_user(request) is None:
             raise web.HTTPFound("/login")
         form = await request.post()
-        provider = str(form.get("provider", "local")).strip().lower()
-        if provider not in {"local", "groq", "gemini"}:
-            provider = "local"
-        self.db.set_setting("transcription_provider", provider)
+        raw_providers = [
+            str(p).strip().lower()
+            for p in form.getall("providers", [])
+            if str(p).strip().lower() in {"groq", "gemini", "local"}
+        ]
+        if not raw_providers:
+            single = str(form.get("provider", "")).strip().lower()
+            if single in {"groq", "gemini", "local"}:
+                raw_providers = [single]
+        ordered = [p for p in ("groq", "gemini", "local") if p in raw_providers] or ["local"]
+        self.db.set_setting("transcription_providers", ",".join(ordered))
+        self.db.set_setting("transcription_provider", ordered[0])
 
         clear_key = str(form.get("clear_groq_key", "")) == "1"
         new_key = str(form.get("groq_api_key", "")).strip()
@@ -1490,7 +1505,7 @@ class WebPanel:
 
         return await self.handle_admin_page(
             request,
-            banner_msg=f"Transcription settings saved (provider: <b>{html.escape(provider)}</b>).",
+            banner_msg=f"Transcription settings saved (providers: <b>{html.escape(', '.join(ordered))}</b>).",
         )
 
     async def handle_panel_retranscribe_all(self, request: web.Request) -> web.Response:
