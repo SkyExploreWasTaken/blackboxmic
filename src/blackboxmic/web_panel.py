@@ -76,16 +76,8 @@ _FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 </svg>"""
 
 
-def _base_html(title: str, body: str) -> str:
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<title>{html.escape(title)}</title>
-<style>
-  :root {{
+_PANEL_CSS = """
+  :root {
     --bg: #eff1f5;
     --mantle: #e6e9ef;
     --surface: #ccd0da;
@@ -102,9 +94,9 @@ def _base_html(title: str, body: str) -> str:
     --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 12px 32px rgba(76, 79, 105, 0.10);
     --glow-1: rgba(114, 135, 253, 0.24);
     --glow-2: rgba(136, 57, 239, 0.14);
-  }}
-  @media (prefers-color-scheme: dark) {{
-    :root:not([data-theme="latte"]) {{
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="latte"]) {
       --bg: #24273a;
       --mantle: #1e2030;
       --surface: #363a4f;
@@ -121,9 +113,9 @@ def _base_html(title: str, body: str) -> str:
       --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 16px 40px rgba(0, 0, 0, 0.36);
       --glow-1: rgba(183, 189, 248, 0.20);
       --glow-2: rgba(138, 173, 244, 0.15);
-    }}
-  }}
-  :root[data-theme="macchiato"] {{
+    }
+  }
+  :root[data-theme="macchiato"] {
     --bg: #24273a;
     --mantle: #1e2030;
     --surface: #363a4f;
@@ -140,9 +132,9 @@ def _base_html(title: str, body: str) -> str:
     --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 16px 40px rgba(0, 0, 0, 0.36);
     --glow-1: rgba(183, 189, 248, 0.20);
     --glow-2: rgba(138, 173, 244, 0.15);
-  }}
-  * {{ box-sizing: border-box; }}
-  body {{
+  }
+  * { box-sizing: border-box; }
+  body {
     margin: 0;
     min-height: 100vh;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
@@ -153,9 +145,9 @@ def _base_html(title: str, body: str) -> str:
     color: var(--text);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-  }}
-  .container {{ max-width: 1060px; margin: 0 auto; padding: 20px 16px 40px; }}
-  header {{
+  }
+  .container { max-width: 1060px; margin: 0 auto; padding: 20px 16px 40px; }
+  header {
     position: sticky; top: 12px; z-index: 10;
     display: flex; align-items: center; justify-content: space-between;
     gap: 12px; margin-bottom: 22px; flex-wrap: wrap;
@@ -166,11 +158,11 @@ def _base_html(title: str, body: str) -> str:
     border: 1px solid var(--border);
     border-radius: 22px;
     box-shadow: var(--glass-shadow);
-  }}
-  h1, h2, h3 {{ margin: 0 0 10px; letter-spacing: -0.02em; font-weight: 700; }}
-  h1 {{ font-size: 22px; }}
-  h2 {{ font-size: 17px; }}
-  .card {{
+  }
+  h1, h2, h3 { margin: 0 0 10px; letter-spacing: -0.02em; font-weight: 700; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 17px; }
+  .card {
     background: var(--glass);
     backdrop-filter: blur(14px) saturate(160%);
     -webkit-backdrop-filter: blur(14px) saturate(160%);
@@ -180,72 +172,83 @@ def _base_html(title: str, body: str) -> str:
     margin-bottom: 18px;
     box-shadow: var(--glass-shadow);
     overflow-x: auto;
-  }}
-  .btn {{
+  }
+  .btn {
     display: inline-flex; align-items: center; justify-content: center;
     padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25);
     background: var(--accent); color: var(--accent-fg);
     font-weight: 600; cursor: pointer; text-decoration: none; font-size: 13px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.10);
     transition: transform 0.14s ease, filter 0.14s ease;
-  }}
-  .btn:hover {{ filter: brightness(1.06); transform: translateY(-1px); }}
-  .btn:active {{ transform: scale(0.97); }}
-  .btn-secondary {{
+  }
+  .btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+  .btn:active { transform: scale(0.97); }
+  .btn-secondary {
     background: var(--glass-input); color: var(--text); border-color: var(--border);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  }}
-  .btn-danger {{ background: var(--danger); color: var(--accent-fg); }}
-  .btn-sm {{ padding: 5px 12px; font-size: 12px; }}
-  input[type=text], input[type=password] {{
+  }
+  .btn-danger { background: var(--danger); color: var(--accent-fg); }
+  .btn-sm { padding: 5px 12px; font-size: 12px; }
+  input[type=text], input[type=password] {
     padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border);
     background: var(--glass-input); color: var(--text); font-size: 14px;
     outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  }}
-  input[type=text]:focus, input[type=password]:focus {{
+  }
+  input[type=text]:focus, input[type=password]:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
-  }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
-  th, td {{ text-align: left; padding: 11px 10px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); vertical-align: middle; }}
-  th {{ color: var(--subtext); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }}
-  tr:last-child td {{ border-bottom: none; }}
-  .badge {{
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 11px 10px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); vertical-align: middle; }
+  th { color: var(--subtext); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+  tr:last-child td { border-bottom: none; }
+  .badge {
     display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
     backdrop-filter: blur(8px);
-  }}
-  .badge-ok {{ background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }}
-  .badge-warn {{ background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }}
-  .badge-danger {{ background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); }}
-  .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
-  .muted {{ color: var(--subtext); font-size: 13px; }}
-  .row {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }}
-  .qr-box {{ background: #ffffff; padding: 14px; border-radius: 16px; display: inline-block; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10); }}
-  .banner {{
+  }
+  .badge-ok { background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }
+  .badge-warn { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
+  .badge-danger { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .muted { color: var(--subtext); font-size: 13px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .qr-box { background: #ffffff; padding: 14px; border-radius: 16px; display: inline-block; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10); }
+  .banner {
     border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
     background: color-mix(in srgb, var(--accent) 16%, var(--glass));
     backdrop-filter: blur(18px);
     border-radius: 16px; padding: 12px 16px; margin-bottom: 16px;
-  }}
-  audio {{ height: 32px; max-width: 280px; }}
-  .tr-details summary {{
+  }
+  audio { height: 32px; max-width: 280px; }
+  .tr-details summary {
     cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600;
-  }}
-  .tr-preview {{
+  }
+  .tr-preview {
     color: var(--subtext); font-size: 13px; max-width: 260px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }}
-  .tr-full {{
+  }
+  .tr-full {
     margin-top: 6px; padding: 8px 10px; max-width: 360px; max-height: 220px;
     overflow-y: auto; background: var(--bg); border: 1px solid var(--border);
     border-radius: 8px; font-size: 13px; white-space: pre-wrap; line-height: 1.45;
-  }}
-  .btn-active {{
+  }
+  .btn-active {
     background: var(--accent); color: var(--accent-fg); border-color: rgba(255, 255, 255, 0.35);
-  }}
-  #bbmMain {{ transition: opacity 0.12s ease; }}
-  #bbmMain.loading {{ opacity: 0.65; }}
-</style>
+  }
+  #bbmMain { transition: opacity 0.12s ease; }
+  #bbmMain.loading { opacity: 0.65; }
+"""
+
+
+def _base_html(title: str, body: str) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/panel/style.css?v=2">
+<title>{html.escape(title)}</title>
 <script>
   (function() {{
     const saved = localStorage.getItem('bbm_theme');
@@ -259,43 +262,48 @@ def _base_html(title: str, body: str) -> str:
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('bbm_theme', next);
   }}
+  function bbmApplyHtml(text) {{
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    const newHeader = doc.getElementById('bbmHeader');
+    const newMain = doc.getElementById('bbmMain');
+    if (!newMain) return false;
+    const curHeader = document.getElementById('bbmHeader');
+    const curMain = document.getElementById('bbmMain');
+    if (curHeader && newHeader) curHeader.replaceWith(newHeader);
+    if (curMain) curMain.replaceWith(newMain);
+    document.title = doc.title;
+    return true;
+  }}
   let bbmNavCtrl = null;
   const bbmPrefetchCache = new Map();
   async function bbmSwap(url, fetchOpts, pushUrl) {{
     if (bbmNavCtrl) bbmNavCtrl.abort();
     bbmNavCtrl = new AbortController();
+    const isGet = !fetchOpts || !fetchOpts.method || fetchOpts.method === 'GET';
+    const cached = isGet ? bbmPrefetchCache.get(url) : null;
+    let renderedStale = false;
+    if (cached && (Date.now() - cached.ts) < 60000) {{
+      renderedStale = bbmApplyHtml(cached.text);
+      if (pushUrl) history.pushState({{}}, '', cached.url);
+      if ((Date.now() - cached.ts) < 3000) return;
+    }}
     const mainEl = document.getElementById('bbmMain');
-    if (mainEl) mainEl.classList.add('loading');
+    if (mainEl && !renderedStale) mainEl.classList.add('loading');
     try {{
-      let text;
-      let finalUrl = url;
-      const isGet = !fetchOpts || !fetchOpts.method || fetchOpts.method === 'GET';
-      const cached = isGet ? bbmPrefetchCache.get(url) : null;
-      if (cached && (Date.now() - cached.ts) < 4000) {{
-        text = cached.text;
-        finalUrl = cached.url;
-        bbmPrefetchCache.delete(url);
-      }} else {{
-        const resp = await fetch(
-          url,
-          Object.assign({{ credentials: 'same-origin', signal: bbmNavCtrl.signal }}, fetchOpts || {{}})
-        );
-        if (!resp.ok) {{ window.location.href = url; return; }}
-        text = await resp.text();
-        finalUrl = resp.url || url;
-      }}
-      const doc = new DOMParser().parseFromString(text, 'text/html');
-      const newHeader = doc.getElementById('bbmHeader');
-      const newMain = doc.getElementById('bbmMain');
-      if (!newMain) {{ window.location.href = finalUrl; return; }}
-      const curHeader = document.getElementById('bbmHeader');
-      if (curHeader && newHeader) curHeader.replaceWith(newHeader);
-      if (mainEl) mainEl.replaceWith(newMain);
-      document.title = doc.title;
-      if (pushUrl) history.pushState({{}}, '', finalUrl);
+      const resp = await fetch(
+        url,
+        Object.assign({{ credentials: 'same-origin', signal: bbmNavCtrl.signal }}, fetchOpts || {{}})
+      );
+      if (!resp.ok) {{ if (!renderedStale) window.location.href = url; return; }}
+      const text = await resp.text();
+      const finalUrl = resp.url || url;
+      if (isGet) bbmPrefetchCache.set(url, {{ text: text, url: finalUrl, ts: Date.now() }});
+      else bbmPrefetchCache.clear();
+      if (!bbmApplyHtml(text)) {{ window.location.href = finalUrl; return; }}
+      if (pushUrl && !renderedStale) history.pushState({{}}, '', finalUrl);
     }} catch (err) {{
       if (err && err.name === 'AbortError') return;
-      window.location.href = url;
+      if (!renderedStale) window.location.href = url;
     }} finally {{
       const m = document.getElementById('bbmMain');
       if (m) m.classList.remove('loading');
@@ -428,6 +436,7 @@ class WebPanel:
     def register_routes(self, app: web.Application) -> None:
         app.router.add_get("/favicon.svg", self.handle_favicon)
         app.router.add_get("/favicon.ico", self.handle_favicon)
+        app.router.add_get("/panel/style.css", self.handle_style_css)
         app.router.add_get("/login", self.handle_login_page)
         app.router.add_post("/login", self.handle_login_post)
         app.router.add_post("/logout", self.handle_logout)
@@ -494,6 +503,13 @@ class WebPanel:
 
     async def handle_favicon(self, request: web.Request) -> web.Response:
         return web.Response(text=_FAVICON_SVG, content_type="image/svg+xml")
+
+    async def handle_style_css(self, request: web.Request) -> web.Response:
+        return web.Response(
+            text=_PANEL_CSS,
+            content_type="text/css",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
 
     async def handle_login_page(self, request: web.Request) -> web.Response:
         if not self.config.panel.enabled:
