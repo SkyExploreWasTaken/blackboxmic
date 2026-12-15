@@ -24,6 +24,12 @@ from blackboxmic.db import Database
 logger = logging.getLogger("blackboxmic.transcriber")
 
 _RETRY_IN_RE = re.compile(r"try again in\s+(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?", re.IGNORECASE)
+_REPEATED_TAIL_RE = re.compile(r"(?:\b(\S+)\b)(?:\s+\1){8,}.*$", re.DOTALL)
+
+
+def _clean_transcript_text(text: str) -> str:
+    """Strip pathological LLM repetition loops (e.g. '1000000000 1000000000 ...')."""
+    return _REPEATED_TAIL_RE.sub("", text).strip()
 
 
 class GroqRateLimitError(RuntimeError):
@@ -352,8 +358,9 @@ class TranscriptionWorker:
 
         lang_hint = f" The audio language is '{language}'." if language else ""
         prompt = (
-            "Transcribe this audio recording verbatim. Do not summarize or translate."
-            f"{lang_hint} Return JSON with keys 'language' (ISO-639-1 code) and 'text' (transcript)."
+            "Transcribe this audio recording verbatim. Do not summarize, translate, or repeat words."
+            f"{lang_hint} Output the ISO-639-1 language code on the first line as 'LANGUAGE: <code>', "
+            "then a blank line, then the verbatim transcript."
         )
 
         logger.info("Transcribing %s via Google AI Studio (%s)", full_path.name, self._config.gemini_model)
@@ -376,9 +383,13 @@ class TranscriptionWorker:
                     data=audio_bytes,
                 ) as up_resp:
                     up_body = await up_resp.text()
-                    if up_resp.status == 429:
-                        wait_s = _parse_retry_after(up_resp.headers.get("Retry-After"), up_body)
-                        raise GroqRateLimitError(f"Gemini upload rate limit: {up_body[:200]}", wait_s)
+                    if up_resp.status in (429, 503):
+                        wait_s = (
+                            45
+                            if up_resp.status == 503
+                            else _parse_retry_after(up_resp.headers.get("Retry-After"), up_body)
+                        )
+                        raise GroqRateLimitError(f"Gemini upload HTTP {up_resp.status}: {up_body[:200]}", wait_s)
                     if up_resp.status not in (200, 201):
                         raise RuntimeError(f"Gemini upload HTTP {up_resp.status}: {up_body[:200]}")
                     up_json = await up_resp.json()
@@ -391,14 +402,18 @@ class TranscriptionWorker:
             )
             req_payload = {
                 "contents": [{"parts": [audio_part, {"text": prompt}]}],
-                "generationConfig": {"responseMimeType": "application/json"},
+                "generationConfig": {"temperature": 0.0},
             }
             async with http.post(gen_url, json=req_payload) as resp:
                 body = await resp.text()
-                if resp.status == 429:
-                    wait_s = _parse_retry_after(resp.headers.get("Retry-After"), body)
+                if resp.status in (429, 503):
+                    wait_s = (
+                        45
+                        if resp.status == 503
+                        else _parse_retry_after(resp.headers.get("Retry-After"), body)
+                    )
                     raise GroqRateLimitError(
-                        f"Gemini API HTTP 429: {body[:200]}",
+                        f"Gemini API HTTP {resp.status}: {body[:200]}",
                         retry_after_seconds=wait_s,
                     )
                 if resp.status != 200:
@@ -412,13 +427,13 @@ class TranscriptionWorker:
             .get("text", "")
             .strip()
         )
-        try:
-            parsed = json.loads(raw_text)
-            text = str(parsed.get("text", "")).strip()
-            detected_lang = str(parsed.get("language", "") or (language or "")).strip()
-        except json.JSONDecodeError:
-            text = raw_text
-            detected_lang = language or ""
+        detected_lang = language or ""
+        text = raw_text
+        if raw_text.upper().startswith("LANGUAGE:"):
+            first_line, _, rest = raw_text.partition("\n")
+            detected_lang = first_line.split(":", 1)[1].strip() or detected_lang
+            text = rest.strip()
+        text = _clean_transcript_text(text)
         return detected_lang, text
 
     def _available_cloud_providers(self, preferred: str) -> list[str]:
