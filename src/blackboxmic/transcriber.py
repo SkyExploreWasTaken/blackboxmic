@@ -434,6 +434,8 @@ class TranscriptionWorker:
             detected_lang = first_line.split(":", 1)[1].strip() or detected_lang
             text = rest.strip()
         text = _clean_transcript_text(text)
+        if not text:
+            raise GroqRateLimitError("Gemini returned empty transcript", retry_after_seconds=30)
         return detected_lang, text
 
     def _available_cloud_providers(self, preferred: str) -> list[str]:
@@ -520,13 +522,24 @@ class TranscriptionWorker:
                                 next_candidates[0],
                             )
                             continue
+                        now = time.monotonic()
+                        configured = [
+                            p
+                            for p in ("groq", "gemini")
+                            if (p == "groq" and self.get_groq_api_key())
+                            or (p == "gemini" and self.get_gemini_api_key())
+                        ]
+                        min_wait = max(
+                            1,
+                            min(int(self._provider_cooldown_until.get(p, now) - now) + 1 for p in configured),
+                        )
                         self._state = "rate_limited"
                         self._last_summary = (
-                            f"{provider} rate limit hit on {rel_path}; waiting {wait_s}s before retry"
+                            f"All providers in cooldown on {rel_path}; waiting {min_wait}s before retry"
                         )
                         logger.warning("%s", self._last_summary)
                         self._db.set_transcript(rel_path, status="queued", error=str(rl)[:200])
-                        await asyncio.sleep(wait_s)
+                        await asyncio.sleep(min_wait)
                         self._state = "transcribing"
                 self._db.set_transcript(
                     rel_path,
