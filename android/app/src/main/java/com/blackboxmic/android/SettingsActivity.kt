@@ -27,6 +27,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val httpClient = OkHttpClient()
     private var suppressMicSwitchListener = false
+    private var suppressHardeningSwitchListener = false
     private val languageCodes = listOf("auto", "en", "fr", "es", "de", "it", "pt", "ja")
     private val languageLabels = listOf(
         "Auto-detect", "English (en)", "French (fr)", "Spanish (es)",
@@ -128,19 +129,71 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        binding.rootHardeningButton.setOnClickListener {
-            CoroutineScope(Dispatchers.IO).launch {
-                val res = PersistenceHelper.applyRootHardening(this@SettingsActivity)
-                withContext(Dispatchers.Main) {
-                    binding.persistenceText.text = res
+        binding.rootHardeningSwitch.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressHardeningSwitchListener) return@setOnCheckedChangeListener
+            if (isChecked) {
+                suppressHardeningSwitchListener = true
+                binding.shizukuHardeningSwitch.isChecked = false
+                suppressHardeningSwitchListener = false
+                CoroutineScope(Dispatchers.IO).launch {
+                    val res = PersistenceHelper.applyRootHardening(this@SettingsActivity)
+                    val ok = res.startsWith("Root OK")
+                    withContext(Dispatchers.Main) {
+                        if (ok) {
+                            Prefs.setHardeningMode(this@SettingsActivity, "root")
+                        } else {
+                            Prefs.setHardeningMode(this@SettingsActivity, "none")
+                            suppressHardeningSwitchListener = true
+                            binding.rootHardeningSwitch.isChecked = false
+                            suppressHardeningSwitchListener = false
+                        }
+                        binding.persistenceText.text = res
+                    }
+                }
+            } else {
+                if (Prefs.getHardeningMode(this) == "root") {
+                    Prefs.setHardeningMode(this, "none")
+                }
+                CoroutineScope(Dispatchers.IO).launch {
+                    val res = PersistenceHelper.revertRootHardening(this@SettingsActivity)
+                    withContext(Dispatchers.Main) {
+                        binding.persistenceText.text = res
+                    }
                 }
             }
         }
 
-        binding.shizukuHardeningButton.setOnClickListener {
-            PersistenceHelper.applyShizukuHardening(this) { res ->
-                runOnUiThread {
-                    binding.persistenceText.text = res
+        binding.shizukuHardeningSwitch.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressHardeningSwitchListener) return@setOnCheckedChangeListener
+            if (isChecked) {
+                suppressHardeningSwitchListener = true
+                binding.rootHardeningSwitch.isChecked = false
+                suppressHardeningSwitchListener = false
+                PersistenceHelper.applyShizukuHardening(this) { res ->
+                    val failed = res.contains("not running") ||
+                        res.contains("permission requested") ||
+                        res.contains("error") ||
+                        res.contains("failed")
+                    runOnUiThread {
+                        if (!failed) {
+                            Prefs.setHardeningMode(this, "shizuku")
+                        } else {
+                            Prefs.setHardeningMode(this, "none")
+                            suppressHardeningSwitchListener = true
+                            binding.shizukuHardeningSwitch.isChecked = false
+                            suppressHardeningSwitchListener = false
+                        }
+                        binding.persistenceText.text = res
+                    }
+                }
+            } else {
+                if (Prefs.getHardeningMode(this) == "shizuku") {
+                    Prefs.setHardeningMode(this, "none")
+                }
+                PersistenceHelper.revertShizukuHardening(this) { res ->
+                    runOnUiThread {
+                        binding.persistenceText.text = res
+                    }
                 }
             }
         }
@@ -191,11 +244,13 @@ class SettingsActivity : AppCompatActivity() {
         val batteryOk = PersistenceHelper.isIgnoringBatteryOptimizations(this)
         val mode = PersistenceHelper.detectedMode
 
+        val savedHardening = Prefs.getHardeningMode(this)
+        suppressHardeningSwitchListener = true
+        binding.rootHardeningSwitch.isChecked = (savedHardening == "root")
+        binding.shizukuHardeningSwitch.isChecked = (savedHardening == "shizuku")
+        suppressHardeningSwitchListener = false
+
         binding.batteryButton.isEnabled = !batteryOk
-        binding.rootHardeningButton.visibility =
-            if (mode == PrivilegeMode.ROOT) View.VISIBLE else View.GONE
-        binding.shizukuHardeningButton.visibility =
-            if (mode == PrivilegeMode.SHIZUKU) View.VISIBLE else View.GONE
         binding.hideMicIconSwitch.isEnabled = (mode == PrivilegeMode.ROOT)
 
         val modeLabel = when (mode) {

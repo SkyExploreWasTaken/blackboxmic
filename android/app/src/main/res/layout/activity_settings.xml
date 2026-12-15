@@ -169,19 +169,19 @@
             android:layout_marginTop="8dp"
             android:text="@string/btn_battery_exempt" />
 
-        <Button
-            android:id="@+id/rootHardeningButton"
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/rootHardeningSwitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_root_hardening" />
+            android:layout_marginTop="10dp"
+            android:text="@string/switch_root_hardening" />
 
-        <Button
-            android:id="@+id/shizukuHardeningButton"
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/shizukuHardeningSwitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/btn_shizuku_hardening" />
+            android:layout_marginTop="4dp"
+            android:text="@string/switch_shizuku_hardening" />
 
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/hideMicIconSwitch"

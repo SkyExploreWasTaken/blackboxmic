@@ -76,9 +76,18 @@ object PersistenceHelper {
         "cmd appops set $pkg RECORD_AUDIO allow"
     ).joinToString(" && ")
 
+    private fun revertHardeningCommand(pkg: String): String = listOf(
+        "dumpsys deviceidle whitelist -$pkg",
+        "cmd appops set $pkg RUN_IN_BACKGROUND default",
+        "cmd appops set $pkg RUN_ANY_IN_BACKGROUND default"
+    ).joinToString(" && ")
+
     fun applyRootHardening(context: Context): String {
-        val pkg = context.packageName
-        return runRootCommand(hardeningCommand(pkg))
+        return runRootCommand(hardeningCommand(context.packageName))
+    }
+
+    fun revertRootHardening(context: Context): String {
+        return runRootCommand(revertHardeningCommand(context.packageName))
     }
 
     fun setMicPrivacyIndicatorHidden(hide: Boolean): String {
@@ -104,16 +113,23 @@ object PersistenceHelper {
     }
 
     fun applyShizukuHardening(context: Context, onResult: (String) -> Unit) {
+        runShizukuCommand(context, hardeningCommand(context.packageName), onResult)
+    }
+
+    fun revertShizukuHardening(context: Context, onResult: (String) -> Unit) {
+        runShizukuCommand(context, revertHardeningCommand(context.packageName), onResult)
+    }
+
+    private fun runShizukuCommand(context: Context, cmd: String, onResult: (String) -> Unit) {
         if (!isShizukuAvailable()) {
             onResult("Shizuku not running")
             return
         }
         if (!hasShizukuPermission()) {
             requestShizukuPermission()
-            onResult("Shizuku permission requested — tap again after granting")
+            onResult("Shizuku permission requested — toggle again after granting")
             return
         }
-        val cmd = hardeningCommand(context.packageName)
         val args = Shizuku.UserServiceArgs(
             ComponentName(context.packageName, ShellUserService::class.java.name)
         )

@@ -16,6 +16,7 @@ object Prefs {
     private const val KEY_OFFLINE_LIMIT_MB = "offline_limit_mb"
     private const val KEY_HIDE_MIC_ICON = "hide_mic_icon"
     private const val KEY_LANGUAGE = "recording_language"
+    private const val KEY_HARDENING_MODE = "hardening_mode"
 
     const val OFFLINE_LIMIT_INFINITE = -1
 
@@ -110,5 +111,12 @@ object Prefs {
 
     fun setLanguage(context: Context, language: String) {
         prefs(context).edit().putString(KEY_LANGUAGE, language).apply()
+    }
+
+    fun getHardeningMode(context: Context): String =
+        prefs(context).getString(KEY_HARDENING_MODE, "none") ?: "none"
+
+    fun setHardeningMode(context: Context, mode: String) {
+        prefs(context).edit().putString(KEY_HARDENING_MODE, mode).apply()
     }
 }
