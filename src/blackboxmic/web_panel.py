@@ -6,10 +6,14 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import html
+import importlib.metadata
 import io
 import json
 from pathlib import Path
+import platform
 import secrets
+import shutil
+import sqlite3
 import time
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -436,6 +440,7 @@ class WebPanel:
             <a class="{nav_cls('dashboard')}" href="/">Dashboard</a>
             <a class="{nav_cls('admin')}" href="/panel/admin">Admin</a>
             <a class="{nav_cls('logs')}" href="/panel/transcriber/logs">Logs</a>
+            <a class="{nav_cls('about')}" href="/panel/about">About</a>
             <form method="post" action="/panel/pair">
               <button class="{nav_cls('pair')}" type="submit">Pair Device</button>
             </form>
@@ -458,6 +463,7 @@ class WebPanel:
         app.router.add_post("/panel/pair", self.handle_create_pair)
         app.router.add_get("/panel/state", self.handle_panel_state)
         app.router.add_get("/panel/admin", self.handle_admin_page)
+        app.router.add_get("/panel/about", self.handle_about_page)
         app.router.add_post("/panel/transcription", self.handle_panel_transcription_settings)
         app.router.add_post("/panel/transcription/retranscribe-all", self.handle_panel_retranscribe_all)
         app.router.add_get("/panel/transcriber/logs", self.handle_transcriber_logs)
@@ -1206,6 +1212,120 @@ class WebPanel:
         </main>
         """
         return web.Response(text=_base_html("BlackboxMic - Admin", body), content_type="text/html")
+
+    async def handle_about_page(self, request: web.Request) -> web.Response:
+        if self._current_user(request) is None:
+            raise web.HTTPFound("/login")
+
+        def pkg_ver(name: str) -> str:
+            try:
+                return importlib.metadata.version(name)
+            except importlib.metadata.PackageNotFoundError:
+                return "not installed"
+
+        ffmpeg_status = "installed" if shutil.which("ffmpeg") else "not found"
+        backend_deps = [
+            ("Python", platform.python_version(), "PSF", "Server runtime"),
+            ("aiohttp", pkg_ver("aiohttp"), "Apache-2.0", "Async HTTP server, WebPanel routing, and static asset serving"),
+            ("websockets", pkg_ver("websockets"), "BSD-3-Clause", "Real-time Opus audio streaming and live device control"),
+            ("cryptography", pkg_ver("cryptography"), "Apache-2.0 / BSD-3-Clause", "AES-GCM encryption at rest and ECDSA P-256 device authentication"),
+            ("qrcode", pkg_ver("qrcode"), "BSD-3-Clause", "SVG QR code generation for device pairing"),
+            ("SQLite 3", sqlite3.sqlite_version, "Public Domain", "Device registry, settings, and FTS5 full-text transcript search"),
+            ("faster-whisper", pkg_ver("faster-whisper"), "MIT (optional)", "Local Whisper speech-to-text transcription worker"),
+        ]
+        dep_rows = "".join(
+            f"<tr><td><b>{html.escape(name)}</b></td>"
+            f"<td><code>{html.escape(ver)}</code></td>"
+            f"<td><span class='badge'>{html.escape(lic)}</span></td>"
+            f"<td class='muted'>{html.escape(role)}</td></tr>"
+            for name, ver, lic, role in backend_deps
+        )
+
+        body = f"""
+        {self._panel_header('about')}
+        <main id="bbmMain">
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div>
+              <h2 style="margin-bottom:4px">BlackboxMic</h2>
+              <div class="muted">Device-loss / destroy-proof continuous remote audio recording with encrypted-at-rest Ogg/Opus storage and automated transcription.</div>
+            </div>
+            <div class="row">
+              <span class="badge badge-ok">v{html.escape(__version__)}</span>
+              <span class="badge">{html.escape(COMPAT_KEY)}</span>
+              <span class="badge">MIT License</span>
+            </div>
+          </div>
+          <div class="row" style="margin-top:14px">
+            <a class="btn btn-secondary btn-sm" href="https://github.com/SkyExploreWasTaken/blackboxmic" target="_blank" rel="noopener">GitHub Repository</a>
+            <a class="btn btn-secondary btn-sm" href="/">Back to Dashboard</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Web Panel &amp; UI Stack</h2>
+          <table>
+            <thead><tr><th>Component</th><th>Tech / Source</th><th>License</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><b>Frontend Core</b></td>
+                <td><code>HTML5 / CSS3 / Vanilla ES</code></td>
+                <td><span class="badge">Zero frameworks</span></td>
+                <td class="muted">Lightweight native <code>fetch</code>, <code>DOMParser</code>, <code>AbortController</code>, and 60 s stale-while-revalidate SPA tab navigation</td>
+              </tr>
+              <tr>
+                <td><b>Liquid Glass Surface</b></td>
+                <td><code>CSS backdrop-filter</code></td>
+                <td><span class="badge">Native CSS</span></td>
+                <td class="muted"><code>blur(20px) saturate(180%)</code> translucent surfaces, sticky floating header, and cached <code>/panel/style.css</code></td>
+              </tr>
+              <tr>
+                <td><b>Color Palette</b></td>
+                <td><a href="https://catppuccin.com" target="_blank" rel="noopener" style="color:var(--accent)">Catppuccin</a></td>
+                <td><span class="badge">MIT</span></td>
+                <td class="muted">Automatic &amp; toggleable Latte (light) and Macchiato (dark) themes with Lavender accent</td>
+              </tr>
+              <tr>
+                <td><b>Wallpapers</b></td>
+                <td><a href="https://unsplash.com" target="_blank" rel="noopener" style="color:var(--accent)">Unsplash</a> via <code>lcdn.skyexplorewt.net</code></td>
+                <td><span class="badge">Unsplash License</span></td>
+                <td class="muted">Orientation-aware backgrounds: Serj Sakharovskiy (landscape) &amp; Arphy (portrait)</td>
+              </tr>
+              <tr>
+                <td><b>Icon &amp; Media</b></td>
+                <td><code>Inline SVG + HTML5 &lt;audio&gt;</code></td>
+                <td><span class="badge">Built-in</span></td>
+                <td class="muted">Custom SVG microphone favicon (<code>/favicon.svg</code>) and HTTP <code>Range</code> audio streaming</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2>Server &amp; Backend Dependencies</h2>
+          <table>
+            <thead><tr><th>Package</th><th>Version</th><th>License</th><th>Purpose</th></tr></thead>
+            <tbody>
+              {dep_rows}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h2>Optional Integrations &amp; Host Tools</h2>
+          <table>
+            <thead><tr><th>Service / Tool</th><th>Status</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td><b>GroqCloud API</b></td><td><span class="badge">Optional cloud</span></td><td class="muted">Fast Whisper transcription backend (configurable in Admin)</td></tr>
+              <tr><td><b>Google AI Studio (Gemini)</b></td><td><span class="badge">Optional cloud</span></td><td class="muted">Cloud transcription failover backend (configurable in Admin)</td></tr>
+              <tr><td><b>FFmpeg</b></td><td><code>{html.escape(ffmpeg_status)}</code></td><td class="muted">Audio decoding / probing support on host</td></tr>
+              <tr><td><b>Caddy</b></td><td><span class="badge">Reverse proxy</span></td><td class="muted">TLS termination and HTTP compression for <code>bbm.skyexplorewt.net</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        </main>
+        """
+        return web.Response(text=_base_html("BlackboxMic - About", body), content_type="text/html")
 
     async def handle_panel_transcription_settings(self, request: web.Request) -> web.Response:
         if self._current_user(request) is None:
