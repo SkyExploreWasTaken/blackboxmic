@@ -96,7 +96,12 @@ def _base_html(title: str, body: str) -> str:
     --danger: #d20f39;
     --ok: #40a02b;
     --warn: #df8e1d;
-    --border: #bcc0cc;
+    --border: rgba(255, 255, 255, 0.55);
+    --glass: rgba(239, 241, 245, 0.58);
+    --glass-input: rgba(255, 255, 255, 0.55);
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 12px 32px rgba(76, 79, 105, 0.10);
+    --glow-1: rgba(114, 135, 253, 0.24);
+    --glow-2: rgba(136, 57, 239, 0.14);
   }}
   @media (prefers-color-scheme: dark) {{
     :root:not([data-theme="latte"]) {{
@@ -110,7 +115,12 @@ def _base_html(title: str, body: str) -> str:
       --danger: #ed8796;
       --ok: #a6da95;
       --warn: #eed49f;
-      --border: #494d64;
+      --border: rgba(255, 255, 255, 0.14);
+      --glass: rgba(30, 32, 48, 0.56);
+      --glass-input: rgba(36, 39, 58, 0.62);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 16px 40px rgba(0, 0, 0, 0.36);
+      --glow-1: rgba(183, 189, 248, 0.20);
+      --glow-2: rgba(138, 173, 244, 0.15);
     }}
   }}
   :root[data-theme="macchiato"] {{
@@ -124,50 +134,86 @@ def _base_html(title: str, body: str) -> str:
     --danger: #ed8796;
     --ok: #a6da95;
     --warn: #eed49f;
-    --border: #494d64;
+    --border: rgba(255, 255, 255, 0.14);
+    --glass: rgba(30, 32, 48, 0.56);
+    --glass-input: rgba(36, 39, 58, 0.62);
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 16px 40px rgba(0, 0, 0, 0.36);
+    --glow-1: rgba(183, 189, 248, 0.20);
+    --glow-2: rgba(138, 173, 244, 0.15);
   }}
   * {{ box-sizing: border-box; }}
   body {{
     margin: 0;
-    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-    background: var(--bg);
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(60% 50% at 12% 8%, var(--glow-1), transparent 70%),
+      radial-gradient(55% 45% at 88% 14%, var(--glow-2), transparent 70%);
+    background-attachment: fixed;
     color: var(--text);
     line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }}
-  .container {{ max-width: 1040px; margin: 0 auto; padding: 24px 16px; }}
+  .container {{ max-width: 1060px; margin: 0 auto; padding: 20px 16px 40px; }}
   header {{
+    position: sticky; top: 12px; z-index: 10;
     display: flex; align-items: center; justify-content: space-between;
-    gap: 12px; margin-bottom: 24px; flex-wrap: wrap;
-  }}
-  h1, h2, h3 {{ margin: 0 0 12px; }}
-  .card {{
-    background: var(--mantle);
+    gap: 12px; margin-bottom: 22px; flex-wrap: wrap;
+    padding: 14px 20px;
+    background: var(--glass);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 18px;
+    border-radius: 22px;
+    box-shadow: var(--glass-shadow);
+  }}
+  h1, h2, h3 {{ margin: 0 0 10px; letter-spacing: -0.02em; font-weight: 700; }}
+  h1 {{ font-size: 22px; }}
+  h2 {{ font-size: 17px; }}
+  .card {{
+    background: var(--glass);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 20px;
     margin-bottom: 18px;
+    box-shadow: var(--glass-shadow);
     overflow-x: auto;
   }}
   .btn {{
     display: inline-flex; align-items: center; justify-content: center;
-    padding: 8px 14px; border-radius: 8px; border: 1px solid transparent;
+    padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25);
     background: var(--accent); color: var(--accent-fg);
-    font-weight: 600; cursor: pointer; text-decoration: none; font-size: 14px;
+    font-weight: 600; cursor: pointer; text-decoration: none; font-size: 13px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.10);
+    transition: transform 0.14s ease, filter 0.14s ease;
   }}
+  .btn:hover {{ filter: brightness(1.06); transform: translateY(-1px); }}
+  .btn:active {{ transform: scale(0.97); }}
   .btn-secondary {{
-    background: var(--surface); color: var(--text); border-color: var(--border);
+    background: var(--glass-input); color: var(--text); border-color: var(--border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }}
   .btn-danger {{ background: var(--danger); color: var(--accent-fg); }}
-  .btn-sm {{ padding: 5px 10px; font-size: 13px; }}
+  .btn-sm {{ padding: 5px 12px; font-size: 12px; }}
   input[type=text], input[type=password] {{
-    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text); font-size: 14px;
+    padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--glass-input); color: var(--text); font-size: 14px;
+    outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }}
+  input[type=text]:focus, input[type=password]:focus {{
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
   }}
   table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
-  th, td {{ text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }}
-  th {{ color: var(--subtext); font-weight: 600; }}
+  th, td {{ text-align: left; padding: 11px 10px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); vertical-align: middle; }}
+  th {{ color: var(--subtext); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }}
+  tr:last-child td {{ border-bottom: none; }}
   .badge {{
-    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    backdrop-filter: blur(8px);
   }}
   .badge-ok {{ background: color-mix(in srgb, var(--ok) 20%, transparent); color: var(--ok); }}
   .badge-warn {{ background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }}
@@ -175,11 +221,12 @@ def _base_html(title: str, body: str) -> str:
   .mono {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }}
   .muted {{ color: var(--subtext); font-size: 13px; }}
   .row {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }}
-  .qr-box {{ background: #ffffff; padding: 12px; border-radius: 10px; display: inline-block; }}
+  .qr-box {{ background: #ffffff; padding: 14px; border-radius: 16px; display: inline-block; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10); }}
   .banner {{
-    border: 1px solid var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    border-radius: 10px; padding: 12px 14px; margin-bottom: 16px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: color-mix(in srgb, var(--accent) 16%, var(--glass));
+    backdrop-filter: blur(18px);
+    border-radius: 16px; padding: 12px 16px; margin-bottom: 16px;
   }}
   audio {{ height: 32px; max-width: 280px; }}
   .tr-details summary {{
