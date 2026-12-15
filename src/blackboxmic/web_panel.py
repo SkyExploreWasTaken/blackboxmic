@@ -1029,7 +1029,7 @@ class WebPanel:
             <div class="row" style="margin-bottom:12px">
               <label><input type="radio" name="provider" value="local" {'checked' if provider == 'local' else ''}> Local (faster-whisper on CPU)</label>
               <label><input type="radio" name="provider" value="groq" {'checked' if provider == 'groq' else ''}> GroqCloud API (whisper-large-v3-turbo)</label>
-              <label><input type="radio" name="provider" value="gemini" {'checked' if provider == 'gemini' else ''}> Google AI Studio (gemini-3.5-flash-lite)</label>
+              <label><input type="radio" name="provider" value="gemini" {'checked' if provider == 'gemini' else ''}> Google AI Studio (gemini-3.5-transcribe)</label>
             </div>
             <div class="row" style="margin-bottom:10px">
               <input type="password" name="groq_api_key" placeholder="Groq API key (leave blank to keep current)" style="flex:1;min-width:260px">
