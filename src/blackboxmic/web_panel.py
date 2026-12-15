@@ -150,7 +150,6 @@ def _base_html(title: str, body: str) -> str:
     background-image:
       radial-gradient(60% 50% at 12% 8%, var(--glow-1), transparent 70%),
       radial-gradient(55% 45% at 88% 14%, var(--glow-2), transparent 70%);
-    background-attachment: fixed;
     color: var(--text);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
@@ -162,8 +161,8 @@ def _base_html(title: str, body: str) -> str:
     gap: 12px; margin-bottom: 22px; flex-wrap: wrap;
     padding: 14px 20px;
     background: var(--glass);
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
     border: 1px solid var(--border);
     border-radius: 22px;
     box-shadow: var(--glass-shadow);
@@ -173,8 +172,8 @@ def _base_html(title: str, body: str) -> str:
   h2 {{ font-size: 17px; }}
   .card {{
     background: var(--glass);
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
     border: 1px solid var(--border);
     border-radius: 22px;
     padding: 20px;
@@ -260,36 +259,59 @@ def _base_html(title: str, body: str) -> str:
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('bbm_theme', next);
   }}
+  let bbmNavCtrl = null;
+  const bbmPrefetchCache = new Map();
   async function bbmSwap(url, fetchOpts, pushUrl) {{
+    if (bbmNavCtrl) bbmNavCtrl.abort();
+    bbmNavCtrl = new AbortController();
     const mainEl = document.getElementById('bbmMain');
     if (mainEl) mainEl.classList.add('loading');
     try {{
-      const resp = await fetch(url, Object.assign({{ credentials: 'same-origin' }}, fetchOpts || {{}}));
-      if (!resp.ok) {{ window.location.href = url; return; }}
-      const text = await resp.text();
+      let text;
+      let finalUrl = url;
+      const isGet = !fetchOpts || !fetchOpts.method || fetchOpts.method === 'GET';
+      const cached = isGet ? bbmPrefetchCache.get(url) : null;
+      if (cached && (Date.now() - cached.ts) < 4000) {{
+        text = cached.text;
+        finalUrl = cached.url;
+        bbmPrefetchCache.delete(url);
+      }} else {{
+        const resp = await fetch(
+          url,
+          Object.assign({{ credentials: 'same-origin', signal: bbmNavCtrl.signal }}, fetchOpts || {{}})
+        );
+        if (!resp.ok) {{ window.location.href = url; return; }}
+        text = await resp.text();
+        finalUrl = resp.url || url;
+      }}
       const doc = new DOMParser().parseFromString(text, 'text/html');
       const newHeader = doc.getElementById('bbmHeader');
       const newMain = doc.getElementById('bbmMain');
-      if (!newMain) {{ window.location.href = resp.url || url; return; }}
-      const apply = () => {{
-        const curHeader = document.getElementById('bbmHeader');
-        if (curHeader && newHeader) curHeader.replaceWith(newHeader);
-        if (mainEl) mainEl.replaceWith(newMain);
-        document.title = doc.title;
-      }};
-      if (document.startViewTransition) {{
-        document.startViewTransition(apply);
-      }} else {{
-        apply();
-      }}
-      if (pushUrl) history.pushState({{}}, '', resp.url || url);
-    }} catch (_) {{
+      if (!newMain) {{ window.location.href = finalUrl; return; }}
+      const curHeader = document.getElementById('bbmHeader');
+      if (curHeader && newHeader) curHeader.replaceWith(newHeader);
+      if (mainEl) mainEl.replaceWith(newMain);
+      document.title = doc.title;
+      if (pushUrl) history.pushState({{}}, '', finalUrl);
+    }} catch (err) {{
+      if (err && err.name === 'AbortError') return;
       window.location.href = url;
     }} finally {{
       const m = document.getElementById('bbmMain');
       if (m) m.classList.remove('loading');
     }}
   }}
+  document.addEventListener('pointerenter', (e) => {{
+    const a = e.target.closest && e.target.closest('a');
+    if (!a || a.hasAttribute('download') || a.target === '_blank') return;
+    const href = a.getAttribute('href');
+    if (!href || !href.startsWith('/') || href.startsWith('/panel/recordings/')) return;
+    const existing = bbmPrefetchCache.get(href);
+    if (existing && (Date.now() - existing.ts) < 4000) return;
+    fetch(href, {{ credentials: 'same-origin' }})
+      .then((r) => r.ok ? r.text().then((t) => bbmPrefetchCache.set(href, {{ text: t, url: r.url || href, ts: Date.now() }})) : null)
+      .catch(() => {{}});
+  }}, true);
   document.addEventListener('click', (e) => {{
     const a = e.target.closest('a');
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
