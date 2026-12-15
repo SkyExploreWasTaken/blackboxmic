@@ -16,25 +16,34 @@ import java.io.File
 import java.security.MessageDigest
 
 object UpdateChecker {
+    private const val GITHUB_LATEST_RELEASE_URL =
+        "https://api.github.com/repos/SkyExploreWasTaken/blackboxmic/releases/latest"
     private val httpClient = OkHttpClient()
 
-    private fun toHttpBaseUrl(wsUrl: String): String {
-        val trimmed = wsUrl.trim().trimEnd('/')
-        return when {
-            trimmed.startsWith("wss://") -> "https://" + trimmed.removePrefix("wss://")
-            trimmed.startsWith("ws://") -> "http://" + trimmed.removePrefix("ws://")
-            else -> trimmed
+    private fun parseVersionTuple(raw: String): List<Int> {
+        val clean = raw.trim().removePrefix("v").substringBefore('-')
+        return clean.split('.').map { it.toIntOrNull() ?: 0 }
+    }
+
+    private fun isNewerVersion(remote: String, current: String): Boolean {
+        val r = parseVersionTuple(remote)
+        val c = parseVersionTuple(current)
+        val n = maxOf(r.size, c.size)
+        for (i in 0 until n) {
+            val rv = r.getOrElse(i) { 0 }
+            val cv = c.getOrElse(i) { 0 }
+            if (rv != cv) return rv > cv
         }
+        return false
     }
 
     fun checkForUpdate(activity: AppCompatActivity, manual: Boolean) {
-        val wsUrl = Prefs.getServerUrl(activity)
-        if (wsUrl.isBlank()) return
-        val baseHttp = toHttpBaseUrl(wsUrl)
-
         CoroutineScope(Dispatchers.IO).launch {
-            val info = runCatching {
-                val req = Request.Builder().url("$baseHttp/api/update/latest").build()
+            val release = runCatching {
+                val req = Request.Builder()
+                    .url(GITHUB_LATEST_RELEASE_URL)
+                    .header("Accept", "application/vnd.github+json")
+                    .build()
                 httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
                     val body = resp.body?.string().orEmpty()
@@ -44,24 +53,38 @@ object UpdateChecker {
 
             withContext(Dispatchers.Main) {
                 if (activity.isFinishing || activity.isDestroyed) return@withContext
-                if (info == null) {
+                if (release == null) {
                     if (manual) {
                         Toast.makeText(activity, R.string.msg_update_check_failed, Toast.LENGTH_SHORT).show()
                     }
                     return@withContext
                 }
-                val remoteCode = info.optInt("version_code", 0)
-                val remoteName = info.optString("version_name", "unknown")
-                val apkPath = info.optString("apk_url", "/api/update/apk")
-                val expectedSha = info.optString("sha256", "")
+                val tagName = release.optString("tag_name", "")
+                val remoteName = tagName.removePrefix("v").ifBlank { "unknown" }
+                val assets = release.optJSONArray("assets")
+                var apkUrl = ""
+                var expectedSha = ""
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        val name = asset.optString("name", "")
+                        if (name.endsWith(".apk", ignoreCase = true)) {
+                            apkUrl = asset.optString("browser_download_url", "")
+                            val digest = asset.optString("digest", "")
+                            if (digest.startsWith("sha256:", ignoreCase = true)) {
+                                expectedSha = digest.substringAfter(':').trim()
+                            }
+                            break
+                        }
+                    }
+                }
 
-                if (remoteCode > BuildConfig.VERSION_CODE) {
-                    val fullApkUrl = if (apkPath.startsWith("http")) apkPath else "$baseHttp$apkPath"
+                if (apkUrl.isNotBlank() && isNewerVersion(remoteName, BuildConfig.VERSION_NAME)) {
                     AlertDialog.Builder(activity)
                         .setTitle(R.string.dialog_update_title)
                         .setMessage(activity.getString(R.string.dialog_update_msg, remoteName, BuildConfig.VERSION_NAME))
                         .setPositiveButton(R.string.btn_install_update) { _, _ ->
-                            downloadAndInstall(activity, fullApkUrl, expectedSha)
+                            downloadAndInstall(activity, apkUrl, expectedSha)
                         }
                         .setNegativeButton(android.R.string.cancel, null)
                         .show()

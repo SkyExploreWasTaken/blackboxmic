@@ -548,8 +548,6 @@ class WebPanel:
         app.router.add_get("/api/device/recordings/{rel_path:.+}", self.handle_api_device_get_recording)
         app.router.add_post("/api/device/recordings/describe", self.handle_api_device_describe_recording)
         app.router.add_post("/api/device/recordings/delete", self.handle_api_device_delete_recording)
-        app.router.add_get("/api/update/latest", self.handle_api_update_latest)
-        app.router.add_get("/api/update/apk", self.handle_api_update_apk)
 
     def _current_user(self, request: web.Request) -> str | None:
         return _verify_session(
@@ -1666,20 +1664,4 @@ class WebPanel:
 
         return web.json_response({"ok": True, "custom_name": custom_name})
 
-    async def handle_api_update_latest(self, request: web.Request) -> web.Response:
-        manifest_path = self.config.storage.updates_dir / "latest.json"
-        if not manifest_path.is_file():
-            return web.json_response({"error": "No update manifest available"}, status=404)
-        return web.Response(text=manifest_path.read_text("utf-8"), content_type="application/json")
 
-    async def handle_api_update_apk(self, request: web.Request) -> web.StreamResponse:
-        apk_path = self.config.storage.updates_dir / "blackboxmic.apk"
-        if not apk_path.is_file():
-            raise web.HTTPNotFound()
-        return web.FileResponse(
-            apk_path,
-            headers={
-                "Content-Type": "application/vnd.android.package-archive",
-                "Content-Disposition": 'attachment; filename="blackboxmic.apk"',
-            },
-        )

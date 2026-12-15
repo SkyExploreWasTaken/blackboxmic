@@ -505,13 +505,11 @@ def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> N
         base = f"http://127.0.0.1:{port}"
         try:
             async with ClientSession(cookie_jar=CookieJar(unsafe=True)) as http:
-                # Update endpoints are public for the app
+                # Server no longer hosts APK/update endpoints (updates come from GitHub Releases)
                 async with http.get(f"{base}/api/update/latest") as r:
-                    assert r.status == 200
-                    assert (await r.json())["version_code"] == 2
+                    assert r.status == 404
                 async with http.get(f"{base}/api/update/apk") as r:
-                    assert r.status == 200
-                    assert await r.read() == b"fake-apk-bytes"
+                    assert r.status == 404
 
                 # Login to panel
                 async with http.post(f"{base}/login", data={"username": "admin", "password": "pw"}) as r:
