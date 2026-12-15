@@ -162,6 +162,52 @@ def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
     from blackboxmic.transcriber import GroqRateLimitError
@@ -200,6 +246,52 @@ def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pyte
             assert tr.status == "done"
             assert tr.text == "Retry succeeded"
             assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
         finally:
             await server.stop()
 
@@ -245,6 +337,52 @@ def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
     from blackboxmic.transcriber import GroqRateLimitError
@@ -283,6 +421,52 @@ def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pyte
             assert tr.status == "done"
             assert tr.text == "Retry succeeded"
             assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
         finally:
             await server.stop()
 
@@ -422,6 +606,52 @@ def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> N
     asyncio.run(_run())
 
 
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
     from blackboxmic.transcriber import GroqRateLimitError
@@ -460,6 +690,52 @@ def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pyte
             assert tr.status == "done"
             assert tr.text == "Retry succeeded"
             assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
         finally:
             await server.stop()
 
@@ -505,6 +781,52 @@ def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
     from blackboxmic.transcriber import GroqRateLimitError
@@ -543,6 +865,52 @@ def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pyte
             assert tr.status == "done"
             assert tr.text == "Retry succeeded"
             assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
         finally:
             await server.stop()
 
@@ -624,6 +992,52 @@ def test_device_api_recordings_isolation(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
     from blackboxmic.transcriber import GroqRateLimitError
@@ -662,6 +1076,52 @@ def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pyte
             assert tr.status == "done"
             assert tr.text == "Retry succeeded"
             assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
         finally:
             await server.stop()
 
@@ -707,6 +1167,52 @@ def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
     from blackboxmic.transcriber import GroqRateLimitError
@@ -745,6 +1251,52 @@ def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pyte
             assert tr.status == "done"
             assert tr.text == "Retry succeeded"
             assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
         finally:
             await server.stop()
 
@@ -852,6 +1404,52 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
     asyncio.run(_run())
 
 
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
     from blackboxmic.transcriber import GroqRateLimitError
@@ -890,6 +1488,52 @@ def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pyte
             assert tr.status == "done"
             assert tr.text == "Retry succeeded"
             assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
         finally:
             await server.stop()
 
@@ -935,6 +1579,52 @@ def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from blackboxmic.config import AuthConfig, TranscriptionConfig
     from blackboxmic.transcriber import GroqRateLimitError
@@ -973,6 +1663,52 @@ def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pyte
             assert tr.status == "done"
             assert tr.text == "Retry succeeded"
             assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
+def test_cloud_failover_groq_to_gemini(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(
+            enabled=True,
+            provider="groq",
+            groq_api_key="gsk_test",
+            gemini_api_key="AIza_test",
+        ),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-33.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    async def _fail_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=600)
+
+    async def _ok_gemini(_path: Path, _lang: str | None) -> tuple[str, str]:
+        return "fr", "Transcribed by Gemini failover"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fail_groq)
+        monkeypatch.setattr(server.transcriber, "_transcribe_gemini", _ok_gemini)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=2.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Transcribed by Gemini failover"
         finally:
             await server.stop()
 
