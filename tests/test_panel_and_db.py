@@ -162,6 +162,50 @@ def test_pairing_rename_and_ecdsa_websocket_auth(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, provider="groq", groq_api_key="gsk_test"),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-25.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    attempts = 0
+
+    async def _fake_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=0)
+        return "fr", "Retry succeeded"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fake_groq)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Retry succeeded"
+            assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
     cfg = AppConfig(
         server=ServerConfig(host="127.0.0.1", port=0),
@@ -197,6 +241,50 @@ def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
                     assert r.status == 200
         finally:
             await server2.stop()
+
+    asyncio.run(_run())
+
+
+def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, provider="groq", groq_api_key="gsk_test"),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-25.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    attempts = 0
+
+    async def _fake_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=0)
+        return "fr", "Retry succeeded"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fake_groq)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Retry succeeded"
+            assert attempts == 2
+        finally:
+            await server.stop()
 
     asyncio.run(_run())
 
@@ -334,6 +422,50 @@ def test_panel_live_controls_recording_playback_and_updates(tmp_path: Path) -> N
     asyncio.run(_run())
 
 
+def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, provider="groq", groq_api_key="gsk_test"),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-25.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    attempts = 0
+
+    async def _fake_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=0)
+        return "fr", "Retry succeeded"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fake_groq)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Retry succeeded"
+            assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
     cfg = AppConfig(
         server=ServerConfig(host="127.0.0.1", port=0),
@@ -369,6 +501,50 @@ def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
                     assert r.status == 200
         finally:
             await server2.stop()
+
+    asyncio.run(_run())
+
+
+def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, provider="groq", groq_api_key="gsk_test"),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-25.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    attempts = 0
+
+    async def _fake_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=0)
+        return "fr", "Retry succeeded"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fake_groq)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Retry succeeded"
+            assert attempts == 2
+        finally:
+            await server.stop()
 
     asyncio.run(_run())
 
@@ -448,6 +624,50 @@ def test_device_api_recordings_isolation(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, provider="groq", groq_api_key="gsk_test"),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-25.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    attempts = 0
+
+    async def _fake_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=0)
+        return "fr", "Retry succeeded"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fake_groq)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Retry succeeded"
+            assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
     cfg = AppConfig(
         server=ServerConfig(host="127.0.0.1", port=0),
@@ -483,6 +703,50 @@ def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
                     assert r.status == 200
         finally:
             await server2.stop()
+
+    asyncio.run(_run())
+
+
+def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, provider="groq", groq_api_key="gsk_test"),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-25.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    attempts = 0
+
+    async def _fake_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=0)
+        return "fr", "Retry succeeded"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fake_groq)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Retry succeeded"
+            assert attempts == 2
+        finally:
+            await server.stop()
 
     asyncio.run(_run())
 
@@ -579,6 +843,50 @@ def test_transcription_worker_and_fts_search(tmp_path: Path, monkeypatch: pytest
     asyncio.run(_run())
 
 
+def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, provider="groq", groq_api_key="gsk_test"),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-25.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    attempts = 0
+
+    async def _fake_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=0)
+        return "fr", "Retry succeeded"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fake_groq)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Retry succeeded"
+            assert attempts == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(_run())
+
+
 def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
     cfg = AppConfig(
         server=ServerConfig(host="127.0.0.1", port=0),
@@ -614,5 +922,49 @@ def test_session_cookie_persists_across_server_restart(tmp_path: Path) -> None:
                     assert r.status == 200
         finally:
             await server2.stop()
+
+    asyncio.run(_run())
+
+
+def test_groq_rate_limit_retries_automatically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from blackboxmic.config import AuthConfig, TranscriptionConfig
+    from blackboxmic.transcriber import GroqRateLimitError
+
+    cfg = _make_panel_config(tmp_path)
+    cfg = AppConfig(
+        server=cfg.server,
+        storage=cfg.storage,
+        auth=AuthConfig(devices={"dev1": "tok1"}),
+        panel=cfg.panel,
+        transcription=TranscriptionConfig(enabled=True, provider="groq", groq_api_key="gsk_test"),
+    )
+
+    rec_rel = "dev1/2026/12/15/10-25.opus"
+    rec_file = cfg.storage.recordings_dir / rec_rel
+    rec_file.parent.mkdir(parents=True, exist_ok=True)
+    rec_file.write_bytes(b"OggS-dummy")
+
+    attempts = 0
+
+    async def _fake_groq(_path: Path, _lang: str | None) -> tuple[str, str]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise GroqRateLimitError("ASPH limit 1800", retry_after_seconds=0)
+        return "fr", "Retry succeeded"
+
+    async def _run() -> None:
+        server = BlackboxServer(cfg)
+        monkeypatch.setattr(server.transcriber, "_transcribe_groq", _fake_groq)
+        await server.start()
+        try:
+            await asyncio.wait_for(server.transcriber._queue.join(), timeout=5.0)
+            tr = server.db.get_transcripts([rec_rel]).get(rec_rel)
+            assert tr is not None
+            assert tr.status == "done"
+            assert tr.text == "Retry succeeded"
+            assert attempts == 2
+        finally:
+            await server.stop()
 
     asyncio.run(_run())

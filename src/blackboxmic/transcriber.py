@@ -7,6 +7,7 @@ from collections import deque
 from contextlib import suppress
 import logging
 from pathlib import Path
+import re
 import subprocess
 import time
 from typing import Any
@@ -19,6 +20,32 @@ from blackboxmic.crypto_io import decrypt_recording_bytes, is_encrypted_file
 from blackboxmic.db import Database
 
 logger = logging.getLogger("blackboxmic.transcriber")
+
+_RETRY_IN_RE = re.compile(r"try again in\s+(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?", re.IGNORECASE)
+
+
+class GroqRateLimitError(RuntimeError):
+    """Raised when Groq rejects a request due to ASPH/RPM rate limits."""
+
+    def __init__(self, message: str, retry_after_seconds: int) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+def _parse_retry_after(header_val: str | None, body: str) -> int:
+    if header_val:
+        try:
+            return max(30, int(float(header_val)))
+        except ValueError:
+            pass
+    m = _RETRY_IN_RE.search(body)
+    if m:
+        mins = int(m.group(1) or 0)
+        secs = float(m.group(2) or 0)
+        total = int(mins * 60 + secs)
+        if total > 0:
+            return max(30, total + 5)
+    return 600
 
 
 class _MemoryLogHandler(logging.Handler):
@@ -275,6 +302,14 @@ class TranscriptionWorker:
                 data=form,
             ) as resp:
                 body = await resp.text()
+                if resp.status in (413, 429) and (
+                    "ASPH" in body or "rate_limit" in body or resp.status == 429
+                ):
+                    wait_s = _parse_retry_after(resp.headers.get("Retry-After"), body)
+                    raise GroqRateLimitError(
+                        f"Groq rate limit HTTP {resp.status}: {body[:200]}",
+                        retry_after_seconds=wait_s,
+                    )
                 if resp.status != 200:
                     raise RuntimeError(f"Groq API HTTP {resp.status}: {body[:200]}")
                 data = await resp.json()
@@ -300,16 +335,29 @@ class TranscriptionWorker:
                 full_path = self._recordings_dir / rel_path
                 if not full_path.is_file():
                     continue
-                self._db.set_transcript(rel_path, status="running", language=language or "")
-                if provider == "groq":
-                    detected_lang, text = await self._transcribe_groq(full_path, language)
-                else:
-                    detected_lang, text = await loop.run_in_executor(
-                        None,
-                        self._transcribe_sync,
-                        full_path,
-                        language,
-                    )
+                while True:
+                    self._db.set_transcript(rel_path, status="running", language=language or "")
+                    try:
+                        if provider == "groq":
+                            detected_lang, text = await self._transcribe_groq(full_path, language)
+                        else:
+                            detected_lang, text = await loop.run_in_executor(
+                                None,
+                                self._transcribe_sync,
+                                full_path,
+                                language,
+                            )
+                        break
+                    except GroqRateLimitError as rl:
+                        wait_s = rl.retry_after_seconds
+                        self._state = "rate_limited"
+                        self._last_summary = (
+                            f"Groq ASPH/rate limit hit on {rel_path}; waiting {wait_s}s before retry"
+                        )
+                        logger.warning("%s", self._last_summary)
+                        self._db.set_transcript(rel_path, status="queued", error=str(rl)[:200])
+                        await asyncio.sleep(wait_s)
+                        self._state = "transcribing"
                 self._db.set_transcript(
                     rel_path,
                     status="done",

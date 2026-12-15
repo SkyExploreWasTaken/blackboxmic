@@ -609,6 +609,7 @@ class WebPanel:
             "idle": "badge-ok",
             "transcribing": "badge-warn",
             "loading_model": "badge-warn",
+            "rate_limited": "badge-warn",
         }.get(tr_state, "badge-danger")
         if tr_status.get("enabled"):
             cur_job = (
