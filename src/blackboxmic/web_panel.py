@@ -393,7 +393,7 @@ class WebPanel:
             <a class="{nav_cls('admin')}" href="/panel/admin">Admin</a>
             <a class="{nav_cls('logs')}" href="/panel/transcriber/logs">Logs</a>
             <form method="post" action="/panel/pair">
-              <button class="btn btn-secondary btn-sm" type="submit">Pair Device</button>
+              <button class="{nav_cls('pair')}" type="submit">Pair Device</button>
             </form>
             <button class="btn btn-secondary btn-sm" type="button" onclick="toggleTheme()">Theme</button>
             <form method="post" action="/logout">
@@ -537,6 +537,7 @@ class WebPanel:
         pair_code: str | None = None,
         pair_expires: str | None = None,
         banner_msg: str | None = None,
+        active_nav: str = "dashboard",
     ) -> web.Response:
         if not self.config.panel.enabled:
             return web.Response(text="BlackboxMic WebSocket endpoint", content_type="text/plain")
@@ -794,7 +795,7 @@ class WebPanel:
             tr_card_html = '<div class="card"><h2>Transcription Worker</h2><p class="muted">Disabled in config.toml.</p></div>'
 
         body = f"""
-        {self._panel_header('dashboard')}
+        {self._panel_header(active_nav)}
         <main id="bbmMain">
         {banner_html}
         {pair_html}
@@ -887,6 +888,7 @@ class WebPanel:
             request,
             pair_code=token.code,
             pair_expires=token.expires_at,
+            active_nav="pair",
         )
 
     async def handle_panel_rename(self, request: web.Request) -> web.Response:
